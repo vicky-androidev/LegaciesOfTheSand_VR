@@ -1,0 +1,40 @@
+{
+    "name": "Legacies.Setup.XR",
+    "rootNamespace": "Legacies.EditorSetup",
+    "references": [
+        "Legacies.Setup.Bootstrap",
+        "Legacies.Runtime",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor",
+        "Unity.XR.OpenXR",
+        "Unity.XR.OpenXR.Editor",
+        "Unity.XR.Interaction.Toolkit",
+        "Unity.XR.CoreUtils",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "LEGACIES_HAS_XRI",
+        "LEGACIES_HAS_OPENXR"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.xr.interaction.toolkit",
+            "expression": "3.0.0",
+            "define": "LEGACIES_HAS_XRI"
+        },
+        {
+            "name": "com.unity.xr.openxr",
+            "expression": "1.0.0",
+            "define": "LEGACIES_HAS_OPENXR"
+        }
+    ],
+    "noEngineReferences": false
+}
