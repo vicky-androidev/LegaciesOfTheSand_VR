@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Legacies.Puzzle;
 using UnityEditor;
 using UnityEngine;
 
@@ -7,7 +9,8 @@ namespace Legacies.EditorSetup
     public sealed class SanctuaryMaterialSet
     {
         public Material Sandstone, SandstoneCeiling, Column, Floor, Basalt, DartSlot,
-                        Artifact, Linen, Bronze, Fresco, Flame;
+                        Artifact, Linen, Bronze, Fresco, Flame, Papyrus, SocketPlate;
+        public readonly Dictionary<GodSymbol, Material> Amulets = new Dictionary<GodSymbol, Material>();
     }
 
     /// <summary>
@@ -71,7 +74,16 @@ namespace Legacies.EditorSetup
                 Bronze = Make("M_Bronze_Aged", new Color(0.45f, 0.31f, 0.17f), null, null, 0f, null, 0.45f, 0.85f, 1f),
                 Flame = Make("M_Flame_Placeholder", Color.black, null, null, 0f, null, 0f, 0f, 1f,
                                  null, new Color(1f, 0.45f, 0.12f) * 4f),
+                Papyrus = Make("M_Papyrus_Placeholder", new Color(0.82f, 0.72f, 0.5f), null, null, 0f, null, 0.05f, 0f, 1f),
+                SocketPlate = Make("M_SocketPlate_Glow", new Color(0.2f, 0.18f, 0.15f), null, null, 0f, null, 0.4f, 0.6f, 1f,
+                                 null, new Color(0.35f, 0.65f, 1f) * 0.6f),
             };
+            // Placeholder amulet colours – one recognisable hue per god (final models come later).
+            set.Amulets[GodSymbol.Anubis] = Make("M_Amulet_Anubis", new Color(0.08f, 0.08f, 0.09f), null, null, 0f, null, 0.7f, 0.8f, 1f, null, new Color(0.9f, 0.7f, 0.2f) * 0.25f);
+            set.Amulets[GodSymbol.Sekhmet] = Make("M_Amulet_Sekhmet", new Color(0.7f, 0.12f, 0.08f), null, null, 0f, null, 0.6f, 0.6f, 1f);
+            set.Amulets[GodSymbol.Set] = Make("M_Amulet_Set", new Color(0.75f, 0.42f, 0.18f), null, null, 0f, null, 0.6f, 0.8f, 1f);
+            set.Amulets[GodSymbol.Sobek] = Make("M_Amulet_Sobek", new Color(0.12f, 0.45f, 0.3f), null, null, 0f, null, 0.65f, 0.5f, 1f);
+            set.Amulets[GodSymbol.PharaohSeal] = Make("M_Amulet_PharaohSeal", new Color(0.95f, 0.75f, 0.25f), null, null, 0f, null, 0.8f, 1f, 1f);
             AssetDatabase.SaveAssets();
             SetupState.Log($"Materials ready in {MaterialFolder} (shader: {LitShader().name}).");
             return set;

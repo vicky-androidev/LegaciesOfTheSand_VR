@@ -20,7 +20,7 @@ namespace Legacies.EditorSetup
     [InitializeOnLoad]
     public static class LegaciesXRPipeline
     {
-        const double k_VerifySeconds = 10.0;
+        static double k_VerifySeconds => SanctuarySelfTest.Duration;
         const string k_PlayStarted = "#PLAY_STARTED";
         const string k_PlayFinished = "#PLAY_FINISHED";
         const string k_StarterAssetsType = "UnityEngine.XR.Interaction.Toolkit.Samples.StarterAssets.DynamicMoveProvider";
@@ -63,6 +63,7 @@ namespace Legacies.EditorSetup
         [MenuItem("Legacies/Setup/Verify SanctuaryScene in Play Mode", priority = 10)]
         static void VerifyMenu()
         {
+            ClearPlayLog();
             SetupState.Stage = SetupState.StageVerify;
             Resume();
         }
@@ -155,6 +156,7 @@ namespace Legacies.EditorSetup
             var mats = SanctuaryMaterials.CreateOrUpdate();
             SanctuaryGrayboxBuilder.Build(mats);
 
+            ClearPlayLog();
             SetupState.Stage = SetupState.StageVerify;
             Defer(0.5);
         }
@@ -176,8 +178,13 @@ namespace Legacies.EditorSetup
             Directory.CreateDirectory(Path.GetDirectoryName(SetupState.PlayLogFile));
             File.WriteAllText(SetupState.PlayLogFile, "");
             HookLogs();
-            SetupState.Log($"Entering Play Mode for {k_VerifySeconds:0} s (XR Device Simulator) to check the Console…");
+            SetupState.Log($"Entering Play Mode for {k_VerifySeconds:0} s (XR Device Simulator): console check + puzzle self-test…");
             EditorApplication.EnterPlaymode();
+        }
+
+        static void ClearPlayLog()
+        {
+            if (File.Exists(SetupState.PlayLogFile)) File.Delete(SetupState.PlayLogFile);
         }
 
         static void OnPlayModeChanged(PlayModeStateChange change)
@@ -196,6 +203,7 @@ namespace Legacies.EditorSetup
             if (s_PlayStart > 0) return;
             s_PlayStart = EditorApplication.timeSinceStartup;
             s_PlayStartFrame = Time.frameCount;
+            SanctuarySelfTest.Reset();
             AppendPlayLog(k_PlayStarted);
             EditorApplication.update -= VerifyTick;
             EditorApplication.update += VerifyTick;
@@ -205,6 +213,7 @@ namespace Legacies.EditorSetup
         {
             if (!EditorApplication.isPlaying) { EditorApplication.update -= VerifyTick; return; }
             double elapsed = EditorApplication.timeSinceStartup - s_PlayStart;
+            SanctuarySelfTest.Tick(elapsed, AppendPlayLog);
             if (elapsed < k_VerifySeconds) return;
             EditorApplication.update -= VerifyTick;
 

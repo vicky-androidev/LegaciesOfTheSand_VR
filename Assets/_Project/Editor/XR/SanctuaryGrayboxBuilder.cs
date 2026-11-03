@@ -2,13 +2,20 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Legacies.Doors;
+using Legacies.Player;
+using Legacies.Puzzle;
 using Legacies.Traps;
 using UnityEditor;
+using UnityEditor.Events;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Comfort;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
@@ -17,22 +24,40 @@ using Object = UnityEngine.Object;
 namespace Legacies.EditorSetup
 {
     /// <summary>
-    /// Builds SanctuaryScene: XR rig (Sprint 1) + graybox of the hidden sanctuary of Osiris (Sprint 2).
-    /// Interior 8 x 8 m, 3.2 m ceiling, a 1 x 1 m crack in the ceiling lets a shaft of sunlight fall on
-    /// the altar with the Rysunek Pośrednika. Units are metres; the room is centred on the world origin.
+    /// Builds SanctuaryScene (graybox v2). Everything lies on the +Z "passage axis":
+    ///
+    ///   Start corridor (z -11 … -0.6, 2.4 × 3.2 m, daylight from a collapsed ceiling)
+    ///   → Main puzzle hall (10 m wide, 16 m long, 6 m high, z 0 … 16)
+    ///       puzzle zone = north end: Altar of the Covenant (4 amulet sockets) + dart slits in the side walls
+    ///   → Monolith door in the 1 m thick north wall (z 16 … 17), sinks into the floor when the puzzle is solved
+    ///   → Vault (7.5 × 7.5 × 4.5 m, z 17 … 24.5) with the Rysunek Pośrednika on its pedestal.
+    ///
+    /// Units are metres. Re-running regenerates the whole scene.
     /// </summary>
     public static class SanctuaryGrayboxBuilder
     {
         const string k_MeshFolder = "Assets/_Project/Art/Meshes/Generated";
+        const string k_DartPrefab = "Assets/_Project/Prefabs/Traps/Dart.prefab";
 
-        // Room dimensions (metres)
-        const float H = 3.2f;          // ceiling height – low and oppressive
-        const float Half = 4f;         // interior half-size (8 x 8)
-        const float T = 0.4f;          // wall thickness
-        const float DoorW = 1.6f, DoorH = 2.4f;
-        const float CorridorLen = 2.5f;
+        // --- Main hall
+        const float HallHalfW = 5f, HallLen = 16f, HallH = 6f, WallT = 0.6f, NorthWallT = 1f;
+        // --- Corridor
+        const float CorrHalfW = 1.2f, CorrH = 3.2f, CorrLen = 10f, CorrWallT = 0.4f;
+        // --- Monolith door opening
+        const float DoorHalfW = 1.5f, DoorH = 4f;
+        // --- Vault
+        const float VaultHalf = 3.75f, VaultH = 4.5f, VaultWallT = 0.6f;
 
-        static readonly Vector3 k_PlayerStart = new Vector3(0f, 0f, -2.6f);
+        static float CorrStartZ => -WallT - CorrLen;            // -10.6
+        static float VaultZ0 => HallLen + NorthWallT;           // 17
+        static float VaultZ1 => VaultZ0 + VaultHalf * 2;        // 24.5
+        static float VaultCenterZ => (VaultZ0 + VaultZ1) / 2f;  // 20.75
+
+        static readonly Vector3 k_PlayerStart = new Vector3(0f, 0f, -8.8f);
+        static readonly Vector3 k_Respawn = new Vector3(0f, 0f, 1.5f);
+
+        // Correct order on the altar, left → right as seen by the player (facing the door, +Z).
+        static readonly GodSymbol[] k_Solution = { GodSymbol.Anubis, GodSymbol.Sekhmet, GodSymbol.Set, GodSymbol.Sobek };
 
         const StaticEditorFlags k_Static =
             StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic |
@@ -54,160 +79,405 @@ namespace Legacies.EditorSetup
         {
             M = materials;
             PrepareMeshFolder();
+            var dartPrefab = CreateDartPrefab();
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             var xr = Group("XR", null);
             var env = Group("Environment", null);
-            var props = Group("Props", null);
+            var puzzleRoot = Group("PuzzleArea", null);
+            var doors = Group("Doors", null);
+            var vault = Group("Vault", null);
             var lighting = Group("Lighting", null);
 
-            var floors = BuildShell(env);
-            BuildColumns(Group("Columns", env));
-            BuildRubble(Group("Rubble", env));
-            BuildPedestal(Group("Pedestal_Altar", props));
-            BuildStatue(Group("Statue_Osiris", props));
-            BuildFrescoes(Group("Frescoes", props));
-            var braziers = BuildBraziers(Group("Braziers", props));
-            BuildCurtain(Group("BandageCurtain", props));
-            BuildDartSlots(Group("Traps_DartSlots", props));
-            BuildLighting(lighting, braziers);
+            var floors = new List<GameObject>();
+            floors.AddRange(BuildCorridor(Group("Corridor", env)));
+            var hall = Group("MainHall", env);
+            floors.AddRange(BuildHallShell(hall));
+            BuildHallColumns(Group("Columns", hall));
+            BuildHallDecor(hall);
+            var tables = BuildOfferingTables(Group("OfferingTables", hall));
+
+            var puzzle = BuildPuzzle(puzzleRoot, tables, dartPrefab);
+            var door = BuildMonolithDoor(doors);
+            floors.AddRange(BuildVault(vault));
+            BuildLighting(lighting);
             ConfigureEnvironment();
-            BuildXR(xr, floors);
+
+            // Puzzle → door / trap wiring (persistent, visible in the Inspector)
+            if (puzzle.controller.onSolved == null) puzzle.controller.onSolved = new UnityEvent();
+            if (puzzle.controller.onMistake == null) puzzle.controller.onMistake = new UnityEvent();
+            UnityEventTools.AddPersistentListener(puzzle.controller.onSolved, new UnityAction(door.Open));
+            UnityEventTools.AddPersistentListener(puzzle.controller.onMistake, new UnityAction(puzzle.trap.Fire));
+
+            BuildXR(xr, floors, puzzle.respawn);
 
             XRProjectConfigurator.EnsureFolder(Path.GetDirectoryName(SetupState.ScenePath));
             if (!EditorSceneManager.SaveScene(scene, SetupState.ScenePath))
                 throw new Exception("Could not save " + SetupState.ScenePath);
             AddSceneToBuild();
             AssetDatabase.SaveAssets();
-            SetupState.Log($"SanctuaryScene saved: {SetupState.ScenePath} ({CountObjects(scene)} GameObjects).");
+            SetupState.Log($"SanctuaryScene v2 saved: corridor {CorrLen} m → hall {HallHalfW * 2}×{HallLen}×{HallH} m → monolith door → vault " +
+                           $"{VaultHalf * 2}×{VaultHalf * 2}×{VaultH} m ({CountObjects(scene)} GameObjects).");
         }
 
-        // ================================================================== shell
+        // ================================================================== corridor (start zone)
 
-        static List<GameObject> BuildShell(Transform env)
+        static IEnumerable<GameObject> BuildCorridor(Transform root)
         {
-            var floorG = Group("Floor", env);
-            var wallG = Group("Walls", env);
-            var ceilG = Group("Ceiling", env);
-            float outer = Half + T;                     // 4.4
-            float wallZ = Half + T / 2f;                // 4.2
-            float corrStart = -outer;                   // -4.4
-            float corrEnd = corrStart - CorridorLen;    // -6.9
-            float corrHalf = DoorW / 2f;                // 0.8
+            var floor = Group("Floor", root);
+            var walls = Group("Walls", root);
+            var ceil = Group("Ceiling", root);
+            float z0 = CorrStartZ, z1 = -WallT, outer = CorrHalfW + CorrWallT;
+            float endZ = z0 - CorrWallT; // -11.0
 
-            var floors = new List<GameObject>
+            var f = BoxMinMax("Floor_Corridor", floor, new Vector3(-outer, -0.2f, endZ), new Vector3(outer, 0, z1), M.Floor);
+
+            BoxMinMax("Wall_Corridor_W", walls, new Vector3(-outer, 0, z0), new Vector3(-CorrHalfW, CorrH, z1), M.Sandstone);
+            BoxMinMax("Wall_Corridor_E", walls, new Vector3(CorrHalfW, 0, z0), new Vector3(outer, CorrH, z1), M.Sandstone);
+            BoxMinMax("CollapsedEntrance", walls, new Vector3(-outer, 0, endZ), new Vector3(outer, CorrH, z0), M.Sandstone);
+
+            // Ceiling with a 1 × 1 m collapse hole above the start – the last daylight the player sees.
+            float hz0 = -10.1f, hz1 = -9.1f, ct = 0.3f;
+            var pieces = new[]
             {
-                Box("Floor_Chamber", floorG, new Vector3(0, -0.1f, 0), new Vector3(outer * 2, 0.2f, outer * 2), M.Floor),
-                Box("Floor_Corridor", floorG, new Vector3(0, -0.1f, (corrStart + corrEnd - T) / 2f),
-                    new Vector3(DoorW + 2 * T, 0.2f, CorridorLen + T), M.Floor),
+                BoxMinMax("Ceiling_Corridor_Main", ceil, new Vector3(-outer, CorrH, hz1), new Vector3(outer, CorrH + ct, z1), M.SandstoneCeiling),
+                BoxMinMax("Ceiling_Corridor_End", ceil, new Vector3(-outer, CorrH, endZ), new Vector3(outer, CorrH + ct, hz0), M.SandstoneCeiling),
+                BoxMinMax("Ceiling_Corridor_HoleW", ceil, new Vector3(-outer, CorrH, hz0), new Vector3(-0.5f, CorrH + ct, hz1), M.SandstoneCeiling),
+                BoxMinMax("Ceiling_Corridor_HoleE", ceil, new Vector3(0.5f, CorrH, hz0), new Vector3(outer, CorrH + ct, hz1), M.SandstoneCeiling),
             };
+            foreach (var p in pieces) p.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
 
-            // Chamber walls
-            Box("Wall_North", wallG, new Vector3(0, H / 2, wallZ), new Vector3(outer * 2, H, T), M.Sandstone);
-            Box("Wall_East", wallG, new Vector3(wallZ, H / 2, 0), new Vector3(T, H, Half * 2), M.Sandstone);
-            Box("Wall_West", wallG, new Vector3(-wallZ, H / 2, 0), new Vector3(T, H, Half * 2), M.Sandstone);
-            float sideW = outer - corrHalf; // 3.6
-            Box("Wall_South_Left", wallG, new Vector3(-(corrHalf + sideW / 2), H / 2, -wallZ), new Vector3(sideW, H, T), M.Sandstone);
-            Box("Wall_South_Right", wallG, new Vector3(corrHalf + sideW / 2, H / 2, -wallZ), new Vector3(sideW, H, T), M.Sandstone);
-            Box("Wall_South_Lintel", wallG, new Vector3(0, (DoorH + H) / 2, -wallZ), new Vector3(DoorW, H - DoorH, T), M.Basalt);
-
-            // Entrance corridor (sealed at the far end – future puzzle exit)
-            float corrMidZ = (corrStart + corrEnd) / 2f;
-            Box("Corridor_Wall_Left", wallG, new Vector3(-(corrHalf + T / 2), DoorH / 2, corrMidZ), new Vector3(T, DoorH, CorridorLen), M.Sandstone);
-            Box("Corridor_Wall_Right", wallG, new Vector3(corrHalf + T / 2, DoorH / 2, corrMidZ), new Vector3(T, DoorH, CorridorLen), M.Sandstone);
-            Box("Corridor_SealedDoor", wallG, new Vector3(0, DoorH / 2, corrEnd - T / 2), new Vector3(DoorW + 2 * T, DoorH, T), M.Basalt);
-            var corrCeil = Box("Corridor_Ceiling", ceilG, new Vector3(0, DoorH + 0.15f, (corrStart + corrEnd - T) / 2f),
-                new Vector3(DoorW + 2 * T, 0.3f, CorridorLen + T), M.SandstoneCeiling);
-            corrCeil.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
-
-            // Ceiling slab with a 1 x 1 m crack above the altar (the only daylight in the tomb)
-            const float hole = 0.5f, slab = 0.3f;
-            float cy = H + slab / 2;
-            float depth = outer - hole; // 3.9
-            var ceil = new[]
+            // Rubble of the collapse (blocks the way back)
+            var rubble = Group("Rubble", root);
+            var rng = new System.Random(5);
+            for (int i = 0; i < 9; i++)
             {
-                Box("Ceiling_North", ceilG, new Vector3(0, cy, hole + depth / 2), new Vector3(outer * 2, slab, depth), M.SandstoneCeiling),
-                Box("Ceiling_South", ceilG, new Vector3(0, cy, -(hole + depth / 2)), new Vector3(outer * 2, slab, depth), M.SandstoneCeiling),
-                Box("Ceiling_East", ceilG, new Vector3(hole + depth / 2, cy, 0), new Vector3(depth, slab, hole * 2), M.SandstoneCeiling),
-                Box("Ceiling_West", ceilG, new Vector3(-(hole + depth / 2), cy, 0), new Vector3(depth, slab, hole * 2), M.SandstoneCeiling),
-            };
-            foreach (var c in ceil) c.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
-            // broken edge of the crack
-            Box("Ceiling_CrackChunk", ceilG, new Vector3(0.38f, H - 0.06f, 0.42f), new Vector3(0.35f, 0.16f, 0.3f), M.SandstoneCeiling,
-                new Vector3(8, 25, -12), collider: false);
+                float s = 0.25f + (float)rng.NextDouble() * 0.45f;
+                var pos = new Vector3(-0.9f + (float)rng.NextDouble() * 1.8f, s * 0.4f, -10.45f + (float)rng.NextDouble() * 0.5f);
+                Box($"Rubble_{i:00}", rubble, pos, new Vector3(s, s * 0.7f, s * 0.9f), M.Column,
+                    new Vector3(rng.Next(-25, 25), rng.Next(0, 360), rng.Next(-25, 25)), collider: s > 0.4f);
+            }
+            return new[] { f };
+        }
+
+        // ================================================================== main hall
+
+        static IEnumerable<GameObject> BuildHallShell(Transform hall)
+        {
+            var floorG = Group("Floor", hall);
+            var wallG = Group("Walls", hall);
+            var ceilG = Group("Ceiling", hall);
+            float ox = HallHalfW + WallT;        // 5.6
+            float zS = -WallT, zN = HallLen + NorthWallT; // -0.6 … 17
+
+            // Floor in 4 chunks along Z (keeps per-object light counts low on Quest)
+            var floors = new List<GameObject>();
+            float chunk = (zN - zS) / 4f;
+            for (int i = 0; i < 4; i++)
+                floors.Add(BoxMinMax($"Floor_Hall_{i}", floorG, new Vector3(-ox, -0.2f, zS + i * chunk), new Vector3(ox, 0, zS + (i + 1) * chunk), M.Floor));
+
+            // Side walls (split in two along Z)
+            float zMid = (zS + zN) / 2f;
+            BoxMinMax("Wall_Hall_W_South", wallG, new Vector3(-ox, 0, zS), new Vector3(-HallHalfW, HallH, zMid), M.Sandstone);
+            BoxMinMax("Wall_Hall_W_North", wallG, new Vector3(-ox, 0, zMid), new Vector3(-HallHalfW, HallH, zN), M.Sandstone);
+            BoxMinMax("Wall_Hall_E_South", wallG, new Vector3(HallHalfW, 0, zS), new Vector3(ox, HallH, zMid), M.Sandstone);
+            BoxMinMax("Wall_Hall_E_North", wallG, new Vector3(HallHalfW, 0, zMid), new Vector3(ox, HallH, zN), M.Sandstone);
+
+            // South wall with the corridor doorway (2.4 × 3.2 m)
+            BoxMinMax("Wall_Hall_South_W", wallG, new Vector3(-ox, 0, zS), new Vector3(-CorrHalfW, HallH, 0), M.Sandstone);
+            BoxMinMax("Wall_Hall_South_E", wallG, new Vector3(CorrHalfW, 0, zS), new Vector3(ox, HallH, 0), M.Sandstone);
+            BoxMinMax("Wall_Hall_South_Lintel", wallG, new Vector3(-CorrHalfW, CorrH, zS), new Vector3(CorrHalfW, HallH, 0), M.Basalt);
+
+            // North wall (1 m thick) with the monolith door opening (3 × 4 m)
+            BoxMinMax("Wall_Hall_North_W", wallG, new Vector3(-ox, 0, HallLen), new Vector3(-DoorHalfW, HallH, zN), M.Sandstone);
+            BoxMinMax("Wall_Hall_North_E", wallG, new Vector3(DoorHalfW, 0, HallLen), new Vector3(ox, HallH, zN), M.Sandstone);
+            BoxMinMax("Wall_Hall_North_Lintel", wallG, new Vector3(-DoorHalfW, DoorH, HallLen), new Vector3(DoorHalfW, HallH, zN), M.Sandstone);
+
+            // Ceiling at 6 m
+            foreach (var c in new[]
+                     {
+                         BoxMinMax("Ceiling_Hall_South", ceilG, new Vector3(-ox, HallH, zS), new Vector3(ox, HallH + 0.4f, zMid), M.SandstoneCeiling),
+                         BoxMinMax("Ceiling_Hall_North", ceilG, new Vector3(-ox, HallH, zMid), new Vector3(ox, HallH + 0.4f, zN), M.SandstoneCeiling),
+                     })
+                c.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
 
             return floors;
         }
 
-        // ================================================================== columns
+        struct ColumnDef { public string Name; public float X, Z, Broken; }
 
-        struct ColumnDef { public string Name; public float X, Z, Broken; public Vector3 FallDir; }
-
-        static void BuildColumns(Transform parent)
+        static void BuildHallColumns(Transform parent)
         {
-            const float colX = 3.35f, diam = 0.55f;
+            const float x = 3.4f, diam = 0.8f, plinthH = 0.2f, capitalH = 0.3f;
             var defs = new[]
             {
-                new ColumnDef { Name = "Column_W1_Intact", X = -colX, Z = 2.6f },
-                new ColumnDef { Name = "Column_W2_Broken", X = -colX, Z = 0f, Broken = 1.4f, FallDir = new Vector3(1, 0, -0.4f) },
-                new ColumnDef { Name = "Column_W3_Stump", X = -colX, Z = -2.6f, Broken = 0.6f, FallDir = new Vector3(1, 0, 0.6f) },
-                new ColumnDef { Name = "Column_E1_Broken", X = colX, Z = 2.6f, Broken = 2.1f, FallDir = new Vector3(-1, 0, -0.3f) },
-                new ColumnDef { Name = "Column_E2_Intact", X = colX, Z = 0f },
-                new ColumnDef { Name = "Column_E3_Fallen", X = colX, Z = -2.6f, Broken = 0.9f },
+                new ColumnDef { Name = "Column_W1", X = -x, Z = 2.5f },
+                new ColumnDef { Name = "Column_W2_Broken", X = -x, Z = 5.5f, Broken = 2.8f },
+                new ColumnDef { Name = "Column_W3", X = -x, Z = 8.5f },
+                new ColumnDef { Name = "Column_E1_Fallen", X = x, Z = 2.5f, Broken = 1.2f },
+                new ColumnDef { Name = "Column_E2", X = x, Z = 5.5f },
+                new ColumnDef { Name = "Column_E3_Broken", X = x, Z = 8.5f, Broken = 3.6f },
             };
-
             foreach (var d in defs)
             {
                 var col = Group(d.Name, parent);
                 col.localPosition = new Vector3(d.X, 0, d.Z);
-                Box("Plinth", col, new Vector3(0, 0.08f, 0), new Vector3(0.8f, 0.16f, 0.8f), M.Column);
+                Box("Plinth", col, new Vector3(0, plinthH / 2, 0), new Vector3(1.1f, plinthH, 1.1f), M.Column);
                 if (d.Broken <= 0f)
                 {
-                    float shaftH = H - 0.16f - 0.22f;
-                    Cylinder("Shaft", col, new Vector3(0, 0.16f + shaftH / 2, 0), diam, shaftH, M.Column);
-                    Box("Capital", col, new Vector3(0, H - 0.11f, 0), new Vector3(0.8f, 0.22f, 0.8f), M.Column);
+                    float shaftH = HallH - plinthH - capitalH;
+                    Cylinder("Shaft", col, new Vector3(0, plinthH + shaftH / 2, 0), diam, shaftH, M.Column);
+                    Box("Capital", col, new Vector3(0, HallH - capitalH / 2, 0), new Vector3(1.1f, capitalH, 1.1f), M.Column);
                 }
                 else
                 {
-                    Cylinder("Shaft_Broken", col, new Vector3(0, 0.16f + d.Broken / 2, 0), diam, d.Broken, M.Column);
-                    Box("BreakShard", col, new Vector3(0.05f, 0.16f + d.Broken + 0.02f, -0.03f), new Vector3(0.42f, 0.16f, 0.36f), M.Column,
+                    Cylinder("Shaft_Broken", col, new Vector3(0, plinthH + d.Broken / 2, 0), diam, d.Broken, M.Column);
+                    Box("BreakShard", col, new Vector3(0.08f, plinthH + d.Broken + 0.03f, -0.05f), new Vector3(0.6f, 0.22f, 0.5f), M.Column,
                         new Vector3(14, 30, -9), collider: false);
-                    if (d.FallDir != Vector3.zero)
-                    {
-                        var dir = d.FallDir.normalized;
-                        float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-                        Cylinder("FallenDrum", col, dir * 0.9f + new Vector3(0, diam / 2, 0), diam, 0.6f, M.Column,
-                            new Vector3(0, yaw, 90));
-                    }
+                    // the matching capital lies at the foot of the column
+                    Box("Capital_Fallen", col, new Vector3(-Mathf.Sign(d.X) * 1.0f, 0.15f, -0.7f), new Vector3(1.1f, 0.3f, 1.1f), M.Column,
+                        new Vector3(0, 23, 8));
                 }
             }
-
-            // The great fallen shaft of E3 lying across the east aisle
-            Cylinder("FallenShaft_E3", parent, new Vector3(2.35f, 0.275f, -2.2f), diam, 1.7f, M.Column, new Vector3(0, 35, 90));
+            // great fallen shaft of E1 lying across the east aisle
+            Cylinder("FallenShaft_E1", parent, new Vector3(2.5f, diam / 2, 3.6f), diam, 2.6f, M.Column, new Vector3(0, -30, 90));
         }
 
-        static void BuildRubble(Transform parent)
+        static void BuildHallDecor(Transform hall)
         {
-            var rng = new System.Random(1234);
-            var spots = new[] { new Vector3(-3.0f, 0, 0.3f), new Vector3(-2.9f, 0, -2.3f), new Vector3(2.9f, 0, 2.3f),
-                                new Vector3(2.7f, 0, -1.8f), new Vector3(1.2f, 0, 1.9f), new Vector3(-0.4f, 0, -3.6f) };
-            int i = 0;
-            foreach (var s in spots)
+            // Frescoes (future hint panels for the puzzle)
+            var fr = Group("Frescoes", hall);
+            float wx = HallHalfW - 0.015f;
+            foreach (var z in new[] { 4f, 7f })
             {
-                int n = 2 + rng.Next(3);
-                for (int k = 0; k < n; k++)
-                {
-                    float sx = 0.08f + (float)rng.NextDouble() * 0.22f;
-                    var size = new Vector3(sx, sx * (0.5f + (float)rng.NextDouble() * 0.5f), sx * (0.7f + (float)rng.NextDouble() * 0.5f));
-                    var pos = s + new Vector3((float)rng.NextDouble() * 0.6f - 0.3f, size.y * 0.4f, (float)rng.NextDouble() * 0.6f - 0.3f);
-                    var rot = new Vector3(rng.Next(-20, 20), rng.Next(0, 360), rng.Next(-20, 20));
-                    Box($"Rubble_{i++:00}", parent, pos, size, M.Column, rot, collider: false);
-                }
+                Box($"Fresco_W_{z:0}", fr, new Vector3(-wx, 3.0f, z), new Vector3(0.03f, 2.2f, 2.0f), M.Fresco, collider: false);
+                Box($"Fresco_E_{z:0}", fr, new Vector3(wx, 3.0f, z), new Vector3(0.03f, 2.2f, 2.0f), M.Fresco, collider: false);
             }
+            Box("Fresco_South_W", fr, new Vector3(-3.3f, 3.0f, 0.015f), new Vector3(2.4f, 2.2f, 0.03f), M.Fresco, collider: false);
+            Box("Fresco_South_E", fr, new Vector3(3.3f, 3.0f, 0.015f), new Vector3(2.4f, 2.2f, 0.03f), M.Fresco, collider: false);
+
+            // Braziers: two at the entrance, two flanking the puzzle altar
+            var br = Group("Braziers", hall);
+            foreach (var p in new[] { new Vector3(-2.6f, 0, 0.9f), new Vector3(2.6f, 0, 0.9f), new Vector3(-3.0f, 0, 13.8f), new Vector3(3.0f, 0, 13.8f) })
+                Brazier(br, (p.z < 5 ? "Brazier_Entrance_" : "Brazier_Puzzle_") + (p.x < 0 ? "W" : "E"), p);
+
+            // Wall torches
+            var torches = Group("WallTorches", hall);
+            foreach (var side in new[] { -1f, 1f })
+            {
+                var t = Group(side < 0 ? "Torch_W" : "Torch_E", torches);
+                t.localPosition = new Vector3(side * (HallHalfW - 0.15f), 2.4f, 10f);
+                Cylinder("Stick", t, Vector3.zero, 0.06f, 0.5f, M.Bronze, new Vector3(0, 0, side * 30f), collider: false);
+                Flame(t, new Vector3(-side * 0.13f, 0.26f, 0), 0.14f);
+            }
+
+            // Rubble around the broken columns
+            var rubble = Group("Rubble", hall);
+            var rng = new System.Random(1234);
+            var spots = new[] { new Vector3(-2.9f, 0, 5.0f), new Vector3(2.9f, 0, 8.0f), new Vector3(3.0f, 0, 2.0f), new Vector3(-4.3f, 0, 11.0f), new Vector3(4.2f, 0, 15.2f) };
+            int n = 0;
+            foreach (var s in spots)
+                for (int k = 0, c = 2 + rng.Next(3); k < c; k++)
+                {
+                    float sx = 0.1f + (float)rng.NextDouble() * 0.3f;
+                    var size = new Vector3(sx, sx * (0.5f + (float)rng.NextDouble() * 0.5f), sx * (0.7f + (float)rng.NextDouble() * 0.5f));
+                    var pos = s + new Vector3((float)rng.NextDouble() * 0.8f - 0.4f, size.y * 0.4f, (float)rng.NextDouble() * 0.8f - 0.4f);
+                    Box($"Rubble_{n++:00}", rubble, pos, size, M.Column, new Vector3(rng.Next(-20, 20), rng.Next(0, 360), rng.Next(-20, 20)), collider: false);
+                }
         }
 
-        // ================================================================== props
+        /// <summary>Offering tables along the side walls + the Pharaoh's stand in the aisle. Returns amulet spots.</summary>
+        static Dictionary<GodSymbol, Vector3> BuildOfferingTables(Transform parent)
+        {
+            var spots = new Dictionary<GodSymbol, Vector3>();
+            const float tableH = 0.85f, tx = HallHalfW - 0.3f;
+            void Table(string name, float x, float z, GodSymbol amulet)
+            {
+                Box(name, parent, new Vector3(x, tableH / 2, z), new Vector3(0.5f, tableH, 0.9f), M.Column);
+                spots[amulet] = new Vector3(x, tableH + 0.012f, z);
+            }
+            Table("OfferingTable_W_Front", -tx, 4f, GodSymbol.Sobek);
+            Table("OfferingTable_W_Back", -tx, 7f, GodSymbol.Anubis);
+            Table("OfferingTable_E_Front", tx, 4f, GodSymbol.Set);
+            Table("OfferingTable_E_Back", tx, 7f, GodSymbol.Sekhmet);
+
+            // The decoy sits in plain sight, in the middle of the aisle
+            Cylinder("PharaohStand", parent, new Vector3(0, 0.5f, 6f), 0.45f, 1.0f, M.Basalt);
+            spots[GodSymbol.PharaohSeal] = new Vector3(0, 1.012f, 6f);
+            return spots;
+        }
+
+        // ================================================================== puzzle area
+
+        struct PuzzleRefs { public PuzzleController controller; public DartTrap trap; public Transform respawn; }
+
+        static PuzzleRefs BuildPuzzle(Transform root, Dictionary<GodSymbol, Vector3> amuletSpots, DartProjectile dartPrefab)
+        {
+            var controller = root.gameObject.AddComponent<PuzzleController>();
+
+            // --- Altar of the Covenant: dais + 4 socket pedestals in front of the door
+            var altar = Group("SocketAltar", root);
+            const float altarZ = 12.85f;
+            BoxMinMax("Altar_Dais", altar, new Vector3(-2.6f, 0, 12.4f), new Vector3(2.6f, 0.15f, 13.3f), M.Basalt);
+            var sockets = new List<AmuletSocket>();
+            float[] xs = { -1.8f, -0.6f, 0.6f, 1.8f };
+            for (int i = 0; i < 4; i++)
+            {
+                var ped = Group($"SocketPedestal_{i + 1}_{k_Solution[i]}", altar);
+                ped.localPosition = new Vector3(xs[i], 0, altarZ);
+                Box("Pillar", ped, new Vector3(0, 0.15f + 0.475f, 0), new Vector3(0.45f, 0.95f, 0.45f), M.Basalt);
+                Box("GlyphPlaque", ped, new Vector3(0, 0.7f, -0.235f), new Vector3(0.3f, 0.3f, 0.02f), M.Fresco, collider: false);
+                Cylinder("SocketPlate", ped, new Vector3(0, 1.115f, 0), 0.3f, 0.03f, M.SocketPlate, collider: false);
+
+                var socketGo = new GameObject("Socket");
+                socketGo.transform.SetParent(ped, false);
+                socketGo.transform.localPosition = new Vector3(0, 1.145f, 0);
+                var trigger = socketGo.AddComponent<SphereCollider>();
+                trigger.isTrigger = true;
+                trigger.radius = 0.12f;
+                var xrSocket = socketGo.AddComponent<XRSocketInteractor>();
+                xrSocket.interactionLayers = InteractionLayerMask.GetMask("Default");
+                var s = socketGo.AddComponent<AmuletSocket>();
+                s.expected = k_Solution[i];
+                s.controller = controller;
+                sockets.Add(s);
+            }
+            controller.sockets = sockets.ToArray();
+
+            // --- Amulets on the offering tables (4 gods + the Pharaoh's seal decoy)
+            var amulets = Group("Amulets", root);
+            foreach (var kv in amuletSpots)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                go.name = $"Amulet_{kv.Key}";
+                go.transform.SetParent(amulets, false);
+                go.transform.position = kv.Value + Vector3.up * 0.01f;
+                go.transform.localScale = new Vector3(0.11f, 0.01f, 0.11f);
+                go.GetComponent<Renderer>().sharedMaterial = M.Amulets[kv.Key];
+                Object.DestroyImmediate(go.GetComponent<Collider>());
+                go.AddComponent<BoxCollider>(); // flat disc must not roll like the default capsule
+                var grab = go.AddComponent<XRGrabInteractable>();
+                grab.interactionLayers = InteractionLayerMask.GetMask("Default");
+                var rb = go.GetComponent<Rigidbody>();
+                rb.mass = 0.2f;
+                rb.interpolation = RigidbodyInterpolation.Interpolate;
+                rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+                go.AddComponent<Amulet>().symbol = kv.Key;
+            }
+
+            // --- Priest notes (placeholders – hints arrive with the world-space UI sprint)
+            var notes = Group("PriestNotes", root);
+            Cylinder("PriestNote_01", notes, new Vector3(-(HallHalfW - 0.3f), 0.875f, 4.3f), 0.05f, 0.3f, M.Papyrus, new Vector3(0, 20, 90));
+            Cylinder("PriestNote_02", notes, new Vector3(HallHalfW - 0.3f, 0.875f, 7.3f), 0.05f, 0.3f, M.Papyrus, new Vector3(0, -15, 90));
+            foreach (Transform t in notes) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+
+            // --- Dart trap: 12 slits in the side walls around the altar
+            var trapGo = Group("DartTrap", root);
+            var trap = trapGo.gameObject.AddComponent<DartTrap>();
+            trap.dartPrefab = dartPrefab;
+            var slotsG = Group("DartSlots", trapGo);
+            var slots = new List<DartSlot>();
+            int idx = 0;
+            foreach (var side in new[] { -1f, 1f })
+            foreach (var z in new[] { 11.4f, 12.2f, 13.0f })
+            foreach (var y in new[] { 1.1f, 1.6f })
+            {
+                var slot = Box($"DartSlot_{(side < 0 ? "W" : "E")}_{idx++:00}", slotsG, new Vector3(side * (HallHalfW - 0.005f), y, z),
+                    new Vector3(0.03f, 0.06f, 0.32f), M.DartSlot, collider: false);
+                var spawn = new GameObject("SpawnPoint").transform;
+                spawn.SetParent(slot.transform, false);
+                spawn.position = new Vector3(side * (HallHalfW - 0.06f), y, z);
+                spawn.rotation = Quaternion.LookRotation(new Vector3(-side, 0, 0));
+                var ds = slot.AddComponent<DartSlot>();
+                ds.spawnPoint = spawn;
+                ds.trapGroup = "AltarOfTheCovenant";
+                slots.Add(ds);
+            }
+            trap.slots = slots.ToArray();
+
+            // --- Where the player wakes up after being poisoned
+            var respawn = new GameObject("RespawnPoint").transform;
+            respawn.SetParent(root, false);
+            respawn.position = k_Respawn;
+
+            SetupState.Log($"Puzzle: {sockets.Count} sockets (solution {string.Join(" → ", k_Solution)}), {amuletSpots.Count} amulets, {slots.Count} dart slits.");
+            return new PuzzleRefs { controller = controller, trap = trap, respawn = respawn };
+        }
+
+        // ================================================================== monolith door
+
+        static MonolithDoor BuildMonolithDoor(Transform doors)
+        {
+            var root = Group("MonolithDoor", doors);
+            var frame = Group("Frame", root);
+            BoxMinMax("Pylon_W", frame, new Vector3(-2.3f, 0, HallLen - 0.6f), new Vector3(-DoorHalfW, 5f, HallLen), M.Basalt);
+            BoxMinMax("Pylon_E", frame, new Vector3(DoorHalfW, 0, HallLen - 0.6f), new Vector3(2.3f, 5f, HallLen), M.Basalt);
+            BoxMinMax("Cornice", frame, new Vector3(-2.6f, 5f, HallLen - 0.7f), new Vector3(2.6f, 5.5f, HallLen), M.Basalt);
+
+            // Moving part: empty "Slab" (kinematic Rigidbody) with the stone and the covenant seal as children
+            var slab = Group("Slab", root);
+            var stone = BoxMinMax("SlabStone", slab, new Vector3(-1.65f, 0, HallLen + 0.25f), new Vector3(1.65f, 4.3f, HallLen + 0.75f), M.Basalt);
+            float sealZ = HallLen + 0.23f, sealY = 2.3f;
+            Cylinder("Seal_Covenant", slab, new Vector3(0, sealY, sealZ), 1.3f, 0.04f, M.Bronze, new Vector3(90, 0, 0), collider: false);
+            for (int i = 0; i < 4; i++)
+            {
+                float a = 45f + i * 90f, r = a * Mathf.Deg2Rad;
+                Box($"Seal_Ray_{i}", slab, new Vector3(Mathf.Cos(r) * 1.0f, sealY + Mathf.Sin(r) * 1.0f, sealZ - 0.01f),
+                    new Vector3(0.7f, 0.05f, 0.03f), M.Bronze, new Vector3(0, 0, a), collider: false);
+                Box($"Seal_GodPlate_{i}", slab, new Vector3(Mathf.Cos(r) * 1.45f, sealY + Mathf.Sin(r) * 1.45f, sealZ - 0.01f),
+                    new Vector3(0.22f, 0.22f, 0.03f), M.SocketPlate, new Vector3(0, 0, a), collider: false);
+            }
+            foreach (var t in slab.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+            var body = slab.gameObject.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+
+            var door = root.gameObject.AddComponent<MonolithDoor>();
+            door.slab = slab;
+            door.openOffset = new Vector3(0, -4.4f, 0);
+            door.openDuration = 7f;
+            return door;
+        }
+
+        // ================================================================== vault
+
+        static IEnumerable<GameObject> BuildVault(Transform vault)
+        {
+            var shell = Group("Shell", vault);
+            float o = VaultHalf + VaultWallT, z0 = VaultZ0, z1 = VaultZ1, zo = z1 + VaultWallT;
+
+            var floor = BoxMinMax("Floor_Vault", shell, new Vector3(-o, -0.2f, z0), new Vector3(o, 0, zo), M.Floor);
+            BoxMinMax("Wall_Vault_W", shell, new Vector3(-o, 0, z0), new Vector3(-VaultHalf, VaultH, z1), M.Sandstone);
+            BoxMinMax("Wall_Vault_E", shell, new Vector3(VaultHalf, 0, z0), new Vector3(o, VaultH, z1), M.Sandstone);
+            BoxMinMax("Wall_Vault_N", shell, new Vector3(-o, 0, z1), new Vector3(o, VaultH, zo), M.Sandstone);
+
+            // Ceiling with a crack above the pedestal: a shaft of sunlight falls on the Rysunek
+            float cz0 = VaultCenterZ - 0.5f, cz1 = VaultCenterZ + 0.5f, top = VaultH + 0.3f;
+            foreach (var c in new[]
+                     {
+                         BoxMinMax("Ceiling_Vault_S", shell, new Vector3(-o, VaultH, z0), new Vector3(o, top, cz0), M.SandstoneCeiling),
+                         BoxMinMax("Ceiling_Vault_N", shell, new Vector3(-o, VaultH, cz1), new Vector3(o, top, zo), M.SandstoneCeiling),
+                         BoxMinMax("Ceiling_Vault_W", shell, new Vector3(-o, VaultH, cz0), new Vector3(-0.5f, top, cz1), M.SandstoneCeiling),
+                         BoxMinMax("Ceiling_Vault_E", shell, new Vector3(0.5f, VaultH, cz0), new Vector3(o, top, cz1), M.SandstoneCeiling),
+                     })
+                c.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
+
+            var ped = Group("Pedestal_Altar", vault);
+            ped.localPosition = new Vector3(0, 0, VaultCenterZ);
+            BuildPedestal(ped);
+
+            var statue = Group("Statue_Osiris", vault);
+            statue.localPosition = new Vector3(0, 0, VaultZ1 - 0.9f);
+            BuildStatue(statue);
+
+            var fr = Group("Frescoes", vault);
+            Box("Fresco_Vault_W", fr, new Vector3(-VaultHalf + 0.015f, 2.1f, VaultCenterZ), new Vector3(0.03f, 1.8f, 2.6f), M.Fresco, collider: false);
+            Box("Fresco_Vault_E", fr, new Vector3(VaultHalf - 0.015f, 2.1f, VaultCenterZ), new Vector3(0.03f, 1.8f, 2.6f), M.Fresco, collider: false);
+
+            BuildCurtain(Group("BandageCurtain", vault), VaultZ0 + 0.25f);
+            return new[] { floor };
+        }
 
         static void BuildPedestal(Transform p)
         {
@@ -216,135 +486,110 @@ namespace Legacies.EditorSetup
             Box("Top", p, new Vector3(0, 1.065f, 0), new Vector3(0.98f, 0.13f, 0.98f), M.Basalt);
             Cylinder("Cradle_Ring", p, new Vector3(0, 1.15f, 0), 0.3f, 0.04f, M.Bronze);
 
-            var anchor = new GameObject("ArtifactSocket_Anchor").transform; // future XRSocketInteractor
+            var anchor = new GameObject("ArtifactSocket_Anchor").transform; // future XRSocketInteractor / pickup logic
             anchor.SetParent(p, false);
             anchor.localPosition = new Vector3(0, 1.31f, 0);
 
             var artifact = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            artifact.name = "Artifact_RysunekPosrednika_Placeholder";
+            artifact.name = "Artifact_RysunekPosrednika";
             artifact.transform.SetParent(p, false);
             artifact.transform.localPosition = new Vector3(0, 1.31f, 0);
             artifact.transform.localScale = Vector3.one * 0.28f;
             artifact.transform.localRotation = Quaternion.Euler(0, 180, 0);
             artifact.GetComponent<Renderer>().sharedMaterial = M.Artifact;
-            // not static: it will be grabbed in a later sprint
         }
 
         static void BuildStatue(Transform p)
         {
-            Box("Base", p, new Vector3(0, 0.25f, 3.45f), new Vector3(1.3f, 0.5f, 0.9f), M.Basalt);
+            Box("Base", p, new Vector3(0, 0.25f, 0), new Vector3(1.3f, 0.5f, 0.9f), M.Basalt);
             var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             body.name = "Body_Mummiform";
             body.transform.SetParent(p, false);
-            body.transform.localPosition = new Vector3(0, 1.5f, 3.45f);
-            body.transform.localScale = new Vector3(0.62f, 1.0f, 0.48f);
+            body.transform.localPosition = new Vector3(0, 1.6f, 0);
+            body.transform.localScale = new Vector3(0.7f, 1.1f, 0.52f);
             body.GetComponent<Renderer>().sharedMaterial = M.Basalt;
             MakeStatic(body);
-            Cylinder("Crown_Atef", p, new Vector3(0, 2.62f, 3.45f), 0.26f, 0.42f, M.Basalt, collider: false);
+            Cylinder("Crown_Atef", p, new Vector3(0, 2.9f, 0), 0.28f, 0.5f, M.Basalt, collider: false);
             var top = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             top.name = "Crown_Top";
             top.transform.SetParent(p, false);
-            top.transform.localPosition = new Vector3(0, 2.86f, 3.45f);
-            top.transform.localScale = Vector3.one * 0.18f;
+            top.transform.localPosition = new Vector3(0, 3.2f, 0);
+            top.transform.localScale = Vector3.one * 0.2f;
             top.GetComponent<Renderer>().sharedMaterial = M.Bronze;
             Object.DestroyImmediate(top.GetComponent<Collider>());
             MakeStatic(top);
-            Box("Crook", p, new Vector3(-0.06f, 1.75f, 3.2f), new Vector3(0.5f, 0.07f, 0.1f), M.Bronze, new Vector3(0, 0, 28), collider: false);
-            Box("Flail", p, new Vector3(0.06f, 1.75f, 3.2f), new Vector3(0.5f, 0.07f, 0.1f), M.Bronze, new Vector3(0, 0, -28), collider: false);
+            Box("Crook", p, new Vector3(-0.07f, 1.85f, -0.27f), new Vector3(0.55f, 0.07f, 0.1f), M.Bronze, new Vector3(0, 0, 28), collider: false);
+            Box("Flail", p, new Vector3(0.07f, 1.85f, -0.27f), new Vector3(0.55f, 0.07f, 0.1f), M.Bronze, new Vector3(0, 0, -28), collider: false);
         }
 
-        static void BuildFrescoes(Transform p)
+        static void BuildCurtain(Transform p, float z)
         {
-            float z = Half - 0.015f;
-            Box("Fresco_North_Left", p, new Vector3(-2.3f, 1.75f, z), new Vector3(1.6f, 1.7f, 0.03f), M.Fresco, collider: false);
-            Box("Fresco_North_Right", p, new Vector3(2.3f, 1.75f, z), new Vector3(1.6f, 1.7f, 0.03f), M.Fresco, collider: false);
-            Box("Fresco_South_Left", p, new Vector3(-2.5f, 1.75f, -z), new Vector3(1.6f, 1.7f, 0.03f), M.Fresco, collider: false);
-            Box("Fresco_South_Right", p, new Vector3(2.5f, 1.75f, -z), new Vector3(1.6f, 1.7f, 0.03f), M.Fresco, collider: false);
-        }
-
-        static Transform[] BuildBraziers(Transform p)
-        {
-            var result = new List<Transform>();
-            foreach (var x in new[] { -1.7f, 1.7f })
-            {
-                var b = Group(x < 0 ? "Brazier_L" : "Brazier_R", p);
-                b.localPosition = new Vector3(x, 0, 1.2f);
-                Cylinder("Stand", b, new Vector3(0, 0.45f, 0), 0.14f, 0.9f, M.Bronze);
-                Cylinder("Bowl", b, new Vector3(0, 0.93f, 0), 0.5f, 0.07f, M.Bronze);
-                var flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                flame.name = "Flame_Placeholder";
-                flame.transform.SetParent(b, false);
-                flame.transform.localPosition = new Vector3(0, 1.02f, 0);
-                flame.transform.localScale = new Vector3(0.22f, 0.16f, 0.22f);
-                var r = flame.GetComponent<Renderer>();
-                r.sharedMaterial = M.Flame;
-                r.shadowCastingMode = ShadowCastingMode.Off;
-                Object.DestroyImmediate(flame.GetComponent<Collider>());
-                result.Add(b);
-            }
-            return result.ToArray();
-        }
-
-        static void BuildCurtain(Transform p)
-        {
-            // Strips of rotten bandages hanging in the doorway (lore: "zasłony ze sparciałych bandaży")
+            // Rotten bandages hanging just behind the door – lore: "za zasłonami ze sparciałych bandaży"
             var rng = new System.Random(77);
             int i = 0;
-            for (float x = -0.66f; x <= 0.67f; x += 0.22f)
+            for (float x = -1.35f; x <= 1.36f; x += 0.27f)
             {
-                float len = 1.3f + (float)rng.NextDouble() * 1.0f;
-                var strip = Box($"Bandage_{i++:00}", p, new Vector3(x, DoorH - 0.02f - len / 2, -Half - 0.05f),
-                    new Vector3(0.16f, len, 0.012f), M.Linen,
-                    new Vector3(rng.Next(-4, 4), rng.Next(-10, 10), rng.Next(-3, 3)), collider: false);
+                float len = 2.2f + (float)rng.NextDouble() * 1.3f;
+                var strip = Box($"Bandage_{i++:00}", p, new Vector3(x, VaultH - 0.05f - len / 2, z),
+                    new Vector3(0.18f, len, 0.012f), M.Linen,
+                    new Vector3(rng.Next(-4, 4), rng.Next(-12, 12), rng.Next(-3, 3)), collider: false);
                 strip.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
         }
 
-        static void BuildDartSlots(Transform p)
+        static void Brazier(Transform parent, string name, Vector3 pos)
         {
-            // Narrow slits at chest/hip height in the side walls, aimed across the altar approach.
-            int i = 0;
-            foreach (var side in new[] { -1f, 1f })
-            foreach (var z in new[] { -1.3f, 1.3f })
-            foreach (var y in new[] { 1.0f, 1.45f })
-            {
-                string wall = side < 0 ? "W" : "E";
-                var slot = Box($"DartSlot_{wall}_{i++:00}", p, new Vector3(side * (Half - 0.005f), y, z),
-                    new Vector3(0.03f, 0.06f, 0.32f), M.DartSlot, collider: false);
-                var spawn = new GameObject("SpawnPoint").transform;
-                spawn.SetParent(p, false);
-                spawn.position = new Vector3(side * (Half - 0.06f), y, z);
-                spawn.rotation = Quaternion.LookRotation(new Vector3(-side, 0, 0));
-                spawn.SetParent(slot.transform, true);
-                var ds = slot.AddComponent<DartSlot>();
-                ds.spawnPoint = spawn;
-                ds.trapGroup = "PedestalTrial";
-            }
+            var b = Group(name, parent);
+            b.localPosition = pos;
+            Cylinder("Stand", b, new Vector3(0, 0.45f, 0), 0.16f, 0.9f, M.Bronze);
+            Cylinder("Bowl", b, new Vector3(0, 0.93f, 0), 0.55f, 0.07f, M.Bronze);
+            Flame(b, new Vector3(0, 1.03f, 0), 0.24f);
+        }
+
+        static void Flame(Transform parent, Vector3 localPos, float size)
+        {
+            var flame = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            flame.name = "Flame_Placeholder";
+            flame.transform.SetParent(parent, false);
+            flame.transform.localPosition = localPos;
+            flame.transform.localScale = new Vector3(size, size * 0.75f, size);
+            var r = flame.GetComponent<Renderer>();
+            r.sharedMaterial = M.Flame;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            Object.DestroyImmediate(flame.GetComponent<Collider>());
         }
 
         // ================================================================== lighting
 
-        static void BuildLighting(Transform p, Transform[] braziers)
+        static void BuildLighting(Transform p)
         {
-            var sun = NewLight("Sun_ThroughCeilingCrack", p, LightType.Directional, new Color(1f, 0.93f, 0.8f), 2.2f);
+            var sun = NewLight("Sun_ThroughCeilingCracks", p, LightType.Directional, new Color(1f, 0.93f, 0.8f), 2.2f);
             sun.transform.rotation = Quaternion.Euler(82f, -25f, 0f);
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 1f;
 
-            foreach (var b in braziers)
-            {
-                var l = NewLight(b.name + "_Light", p, LightType.Point, new Color(1f, 0.56f, 0.25f), 2.6f);
-                l.transform.position = b.position + new Vector3(0, 1.25f, 0);
-                l.range = 6.5f;
-            }
+            var corridor = Group("Corridor", p);
+            Point("Corridor_Torch", corridor, new Vector3(0, 2.6f, -3f), new Color(1f, 0.62f, 0.3f), 1.4f, 6f);
 
-            var glow = NewLight("Artifact_Glow", p, LightType.Point, new Color(0.4f, 0.65f, 1f), 0.9f);
-            glow.transform.position = new Vector3(0, 1.35f, 0);
-            glow.range = 2.2f;
+            var hall = Group("MainHall", p);
+            var warm = new Color(1f, 0.56f, 0.25f);
+            Point("Brazier_Entrance_W_Light", hall, new Vector3(-2.6f, 1.35f, 0.9f), warm, 2.4f, 7f);
+            Point("Brazier_Entrance_E_Light", hall, new Vector3(2.6f, 1.35f, 0.9f), warm, 2.4f, 7f);
+            Point("Torch_W_Light", hall, new Vector3(-(HallHalfW - 0.45f), 2.8f, 10f), warm, 1.8f, 6f);
+            Point("Torch_E_Light", hall, new Vector3(HallHalfW - 0.45f, 2.8f, 10f), warm, 1.8f, 6f);
+            Point("Brazier_Puzzle_W_Light", hall, new Vector3(-3f, 1.35f, 13.8f), warm, 3f, 8f);
+            Point("Brazier_Puzzle_E_Light", hall, new Vector3(3f, 1.35f, 13.8f), warm, 3f, 8f);
 
-            var fill = NewLight("Corridor_Fill", p, LightType.Point, new Color(1f, 0.7f, 0.45f), 0.45f);
-            fill.transform.position = new Vector3(0, 1.9f, -5.6f);
-            fill.range = 3.2f;
+            var vault = Group("Vault", p);
+            Point("Artifact_Glow", vault, new Vector3(0, 1.45f, VaultCenterZ), new Color(0.4f, 0.65f, 1f), 1.0f, 2.5f);
+            Point("Vault_Fill", vault, new Vector3(0, 3.6f, VaultZ0 + 1.6f), new Color(1f, 0.7f, 0.45f), 0.8f, 6f);
+        }
+
+        static void Point(string name, Transform parent, Vector3 pos, Color c, float intensity, float range)
+        {
+            var l = NewLight(name, parent, LightType.Point, c, intensity);
+            l.transform.position = pos;
+            l.range = range;
         }
 
         static Light NewLight(string name, Transform parent, LightType type, Color color, float intensity)
@@ -363,21 +608,51 @@ namespace Legacies.EditorSetup
         static void ConfigureEnvironment()
         {
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.11f, 0.09f, 0.07f);
+            RenderSettings.ambientLight = new Color(0.09f, 0.075f, 0.06f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogDensity = 0.035f;
+            RenderSettings.fogDensity = 0.03f;
             RenderSettings.fogColor = new Color(0.16f, 0.12f, 0.08f);
             RenderSettings.reflectionIntensity = 0.25f;
-            var sun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(l => l.type == LightType.Directional);
-            RenderSettings.sun = sun;
+            RenderSettings.sun = Object.FindObjectsByType<Light>(FindObjectsSortMode.None).FirstOrDefault(l => l.type == LightType.Directional);
         }
 
-        // ================================================================== XR rig (Sprint 1)
+        // ================================================================== dart prefab
 
-        static void BuildXR(Transform xr, List<GameObject> floors)
+        static DartProjectile CreateDartPrefab()
         {
-            // Interaction manager (XRI would create one at runtime, but an explicit one is clearer)
+            XRProjectConfigurator.EnsureFolder(Path.GetDirectoryName(k_DartPrefab));
+            var root = new GameObject("Dart");
+            var dart = root.AddComponent<DartProjectile>();
+            dart.speed = 16f;
+
+            GameObject Part(PrimitiveType type, string name, Vector3 pos, Vector3 scale, Vector3 euler, Material mat)
+            {
+                var g = GameObject.CreatePrimitive(type);
+                g.name = name;
+                g.transform.SetParent(root.transform, false);
+                g.transform.localPosition = pos;
+                g.transform.localRotation = Quaternion.Euler(euler);
+                g.transform.localScale = scale;
+                Object.DestroyImmediate(g.GetComponent<Collider>());
+                var r = g.GetComponent<Renderer>();
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                return g;
+            }
+            Part(PrimitiveType.Cylinder, "Shaft", new Vector3(0, 0, -0.1f), new Vector3(0.012f, 0.11f, 0.012f), new Vector3(90, 0, 0), M.Linen);
+            Part(PrimitiveType.Cylinder, "Tip", new Vector3(0, 0, 0.03f), new Vector3(0.02f, 0.03f, 0.02f), new Vector3(90, 0, 0), M.Bronze);
+            Part(PrimitiveType.Cube, "Fletching", new Vector3(0, 0, -0.19f), new Vector3(0.05f, 0.004f, 0.06f), Vector3.zero, M.Linen);
+
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root, k_DartPrefab);
+            Object.DestroyImmediate(root);
+            return prefab.GetComponent<DartProjectile>();
+        }
+
+        // ================================================================== XR rig
+
+        static void BuildXR(Transform xr, List<GameObject> floors, Transform respawn)
+        {
             new GameObject("XR Interaction Manager", typeof(XRInteractionManager)).transform.SetParent(xr, false);
 
             var originPrefab = FindSamplePrefab("XR Origin (XR Rig).prefab", "Starter Assets");
@@ -385,27 +660,27 @@ namespace Legacies.EditorSetup
             var origin = (GameObject)PrefabUtility.InstantiatePrefab(originPrefab, xr.gameObject.scene);
             origin.transform.SetParent(xr, false);
             origin.transform.SetPositionAndRotation(k_PlayerStart, Quaternion.identity);
-            SetupState.Log("XR Origin (XR Rig) placed at " + k_PlayerStart + " from " + AssetDatabase.GetAssetPath(originPrefab));
+            SetupState.Log("XR Origin (XR Rig) placed at start of the corridor " + k_PlayerStart);
 
             AddTunnelingVignette(origin);
+
+            var response = origin.AddComponent<PlayerTrapResponse>();
+            response.respawnPoint = respawn;
+            response.teleportation = origin.GetComponentInChildren<TeleportationProvider>(true);
+            response.vignette = origin.GetComponentInChildren<TunnelingVignetteController>(true);
 
             var simPrefab = FindSamplePrefab("XR Device Simulator.prefab", "XR Device Simulator");
             if (simPrefab != null)
             {
                 var sim = (GameObject)PrefabUtility.InstantiatePrefab(simPrefab, xr.gameObject.scene);
                 sim.transform.SetParent(xr, false);
-                sim.tag = "EditorOnly"; // stripped from builds – simulator is for the Editor only
+                sim.tag = "EditorOnly";
             }
             else SetupState.Log("XR Device Simulator prefab not found – simulator not added.", true);
 
-            // Teleportation on the floor (Interaction Layer 'Teleport' = the one the Starter rig's teleport ray uses)
             int mask = InteractionLayerMask.GetMask("Teleport");
             if (mask == 0) mask = 1 << 31;
-            foreach (var f in floors)
-            {
-                var area = f.AddComponent<TeleportationArea>();
-                area.interactionLayers = mask;
-            }
+            foreach (var f in floors) f.AddComponent<TeleportationArea>().interactionLayers = mask;
         }
 
         static void AddTunnelingVignette(GameObject origin)
@@ -426,7 +701,6 @@ namespace Legacies.EditorSetup
                 controller.locomotionVignetteProviders.Add(new LocomotionVignetteProvider { locomotionProvider = lp, enabled = true });
             }
             EditorUtility.SetDirty(controller);
-            SetupState.Log($"Comfort: tunneling vignette on Main Camera, driven by {controller.locomotionVignetteProviders.Count} locomotion providers.");
         }
 
         static bool DerivesFrom(Type t, params string[] names)
@@ -436,15 +710,13 @@ namespace Legacies.EditorSetup
             return false;
         }
 
-        static GameObject FindSamplePrefab(string fileName, string sampleFolder)
-        {
-            return AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Samples" })
+        static GameObject FindSamplePrefab(string fileName, string sampleFolder) =>
+            AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Samples" })
                 .Select(AssetDatabase.GUIDToAssetPath)
                 .Where(p => Path.GetFileName(p) == fileName && p.Contains("/" + sampleFolder + "/"))
-                .OrderByDescending(p => p, StringComparer.Ordinal) // newest XRI version folder first
+                .OrderByDescending(p => p, StringComparer.Ordinal)
                 .Select(AssetDatabase.LoadAssetAtPath<GameObject>)
                 .FirstOrDefault(g => g != null);
-        }
 
         // ================================================================== primitives with metre-based UVs
 
@@ -454,6 +726,10 @@ namespace Legacies.EditorSetup
             if (parent != null) t.SetParent(parent, false);
             return t;
         }
+
+        /// <summary>Axis-aligned box from world-space min/max corners (all groups using it sit at the world origin).</summary>
+        static GameObject BoxMinMax(string name, Transform parent, Vector3 min, Vector3 max, Material mat, bool collider = true) =>
+            Box(name, parent, (min + max) / 2f, max - min, mat, null, collider);
 
         static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, Material mat,
                               Vector3? euler = null, bool collider = true)
@@ -495,8 +771,8 @@ namespace Legacies.EditorSetup
         static void MakeStatic(GameObject go) => GameObjectUtility.SetStaticEditorFlags(go, k_Static);
 
         /// <summary>
-        /// Replaces the primitive's mesh with a copy whose UVs are expressed in world metres (box projection,
-        /// cylindrical for cylinder sides) so textures keep a constant texel density on stretched primitives.
+        /// Gives the primitive a mesh copy whose UVs are in world metres (box projection, cylindrical on cylinder
+        /// sides) so textures keep a constant texel density on stretched primitives.
         /// </summary>
         static void ApplyMetreUVs(GameObject go, Vector3 scale, bool cylinder)
         {

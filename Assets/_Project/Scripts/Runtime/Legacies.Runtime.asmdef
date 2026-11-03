@@ -1,7 +1,11 @@
 {
     "name": "Legacies.Runtime",
     "rootNamespace": "Legacies",
-    "references": [],
+    "references": [
+        "Unity.XR.Interaction.Toolkit",
+        "Unity.XR.CoreUtils",
+        "Unity.InputSystem"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
