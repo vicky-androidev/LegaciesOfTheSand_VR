@@ -73,6 +73,12 @@ namespace Legacies.EditorSetup
                     "Rebuild", "Cancel")) return;
             SanctuaryMaterials.ConfigureTextureImporters();
             Build(SanctuaryMaterials.CreateOrUpdate());
+
+            // Sprint 3: the rebuild regenerates every mesh, so the old lightmaps no longer match – bake again.
+            if (EditorUtility.DisplayDialog("Bake lighting",
+                    "SanctuaryScene was rebuilt. Lights are Baked, so the scene stays dark until lighting is baked (about 1–3 min). Bake now?",
+                    "Bake now", "Later"))
+                SanctuaryLighting.Bake();
         }
 
         public static void Build(SanctuaryMaterialSet materials)
@@ -111,6 +117,10 @@ namespace Legacies.EditorSetup
             UnityEventTools.AddPersistentListener(puzzle.controller.onMistake, new UnityAction(puzzle.trap.Fire));
 
             BuildXR(xr, floors, puzzle.respawn);
+
+            // Sprint 3 (baked lighting, probes, camera height) + Sprint 4 (locomotion & comfort)
+            SanctuaryLighting.Apply();
+            SanctuaryRig.Apply(Object.FindFirstObjectByType<Unity.XR.CoreUtils.XROrigin>(FindObjectsInactive.Include));
 
             XRProjectConfigurator.EnsureFolder(Path.GetDirectoryName(SetupState.ScenePath));
             if (!EditorSceneManager.SaveScene(scene, SetupState.ScenePath))
@@ -600,8 +610,8 @@ namespace Legacies.EditorSetup
             l.type = type;
             l.color = color;
             l.intensity = intensity;
-            l.shadows = LightShadows.None; // Quest budget: only the sun casts shadows
-            l.lightmapBakeType = LightmapBakeType.Realtime;
+            l.shadows = LightShadows.None;
+            l.lightmapBakeType = LightmapBakeType.Realtime; // final Baked/Mixed modes + baked shadows: SanctuaryLighting.Apply
             return l;
         }
 
@@ -793,6 +803,7 @@ namespace Legacies.EditorSetup
                 else uv[i] = new Vector2(p.x, p.y);
             }
             mesh.uv = uv;
+            SanctuaryLightmapUVs.Generate(mesh); // Sprint 3: non-overlapping UV1 for the lightmapper
             mesh.RecalculateTangents();
             mesh.RecalculateBounds();
 

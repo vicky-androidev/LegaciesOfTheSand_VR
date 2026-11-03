@@ -324,7 +324,7 @@ namespace Legacies.EditorSetup
         static void WriteReport(PlayLogSummary play, string abortReason)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("# Legacies of the Sand VR — Sprint 1 + 2 setup report");
+            sb.AppendLine("# Legacies of the Sand VR — Sprint 1–4 setup report");
             sb.AppendLine($"_Generated {DateTime.Now:yyyy-MM-dd HH:mm:ss}, Unity {Application.unityVersion}_");
             sb.AppendLine();
             if (abortReason != null) { sb.AppendLine($"> **{abortReason}**"); sb.AppendLine(); }
@@ -360,7 +360,10 @@ namespace Legacies.EditorSetup
                 foreach (var root in scene.GetRootGameObjects())
                     sb.AppendLine($"- `{root.name}`: {string.Join(", ", root.transform.Cast<Transform>().Select(c => c.name))}");
                 var lights = Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
-                sb.AppendLine($"- Lights: {string.Join(", ", lights.Select(l => $"{l.name} ({l.type})"))}");
+                sb.AppendLine($"- Lights: {string.Join(", ", lights.Select(l => $"{l.name} ({l.type}, {l.lightmapBakeType})"))}");
+                var probes = LightmapSettings.lightProbes != null ? LightmapSettings.lightProbes.count : 0;
+                sb.AppendLine($"- Baked lighting: {LightmapSettings.lightmaps.Length} lightmap(s), {probes} baked light probes" +
+                              (LightmapSettings.lightmaps.Length == 0 ? " – NOT BAKED YET (Legacies > Sprint 3-4 > Bake Lighting)" : ""));
                 var renderers = Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
                 sb.AppendLine($"- Mesh renderers: {renderers.Length}; materials: {string.Join(", ", renderers.SelectMany(r => r.sharedMaterials).Where(m => m != null).Select(m => m.name).Distinct().OrderBy(n => n))}");
             }
