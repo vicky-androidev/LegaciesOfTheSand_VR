@@ -11,10 +11,12 @@ using Object = UnityEngine.Object;
 namespace Legacies.EditorSetup
 {
     /// <summary>
-    /// Sprint 3 – lighting for VR (stable frame rate on PC VR and Meta Quest):
-    ///  • all environment lights are BAKED (direct + bounce + soft shadows in lightmaps, zero runtime cost);
-    ///  • only <c>Artifact_Glow</c> stays MIXED (Baked Indirect): real-time direct light so the Rysunek Pośrednika
-    ///    keeps lighting hands/objects around it once it can be picked up; no real-time shadows anywhere;
+    /// Sprint 3 – lighting for VR (stable frame rate on PC VR and Meta Quest), "Baked Indirect" mixed lighting:
+    ///  • every light is MIXED: its direct light is real-time (switching a light off or changing its colour is
+    ///    visible immediately, flames can flicker), the expensive part – bounced light – is baked into lightmaps;
+    ///  • only the sun casts real-time shadows (one shadow map, shared by both eyes); that is what confines the
+    ///    daylight to the holes and cracks in the ceilings. Point lights have no real-time shadows (too costly in VR)
+    ///    and short ranges instead;
     ///  • static geometry gets proper lightmap UVs; small props are lit by light probes;
     ///  • a Light Probe Group lights everything that moves (amulets, darts, the door slab, controllers);
     ///  • 3 baked reflection probes (corridor / hall / vault) for the bronze and basalt;
@@ -25,9 +27,6 @@ namespace Legacies.EditorSetup
     {
         public const string LightingSettingsPath = "Assets/_Project/Settings/Lighting/SanctuaryLighting.lighting";
         const string k_GeneratedMeshFolder = "Assets/_Project/Art/Meshes/Generated";
-
-        /// <summary>Lights that keep real-time direct lighting (everything else is fully baked).</summary>
-        static readonly HashSet<string> k_MixedLights = new HashSet<string> { "Artifact_Glow" };
 
         /// <summary>Static objects with a smaller bounding-box diagonal (m) use light probes instead of lightmap space.</summary>
         const float k_SmallObjectDiagonal = 0.6f;
@@ -65,22 +64,22 @@ namespace Legacies.EditorSetup
         {
             Lightmapping.lightingSettings = EnsureLightingSettings();
 
-            int baked = 0, mixed = 0;
+            int mixed = 0;
             foreach (var light in Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                if (ConfigureLight(light)) mixed++;
-                else baked++;
+                ConfigureLight(light);
+                mixed++;
             }
 
-            PrepareStaticGeometry(out int lightmapped, out int probeLit, out int uvGenerated);
+            PrepareStaticGeometry(out int lightmapped, out int probeLit, out int uvGenerated, out int uvChecked);
 
             var lightingRoot = FindRoot("Lighting") ?? new GameObject("Lighting").transform;
             int probes = BuildLightProbes(lightingRoot);
             BuildReflectionProbes(lightingRoot);
             ConfigureRenderPipelineAssets();
 
-            SetupState.Log($"Sprint 3 lighting: {baked} baked + {mixed} mixed light(s); {lightmapped} static renderers lightmapped, " +
-                           $"{probeLit} lit by probes ({uvGenerated} meshes got new lightmap UVs); {probes} light probes; 3 reflection probes. " +
+            SetupState.Log($"Sprint 3 lighting: {mixed} mixed light(s) (real-time direct + baked bounce, real-time sun shadows); {lightmapped} static renderers lightmapped, " +
+                           $"{probeLit} lit by probes (lightmap UVs: {uvChecked} generated meshes checked, {uvGenerated} updated); {probes} light probes; 3 reflection probes. " +
                            "Run 'Legacies > Sprint 3-4 > Bake Lighting' to bake.");
         }
 
@@ -113,30 +112,26 @@ namespace Legacies.EditorSetup
             return settings;
         }
 
-        /// <returns>true if the light stays Mixed.</returns>
-        static bool ConfigureLight(Light light)
+        static void ConfigureLight(Light light)
         {
-            bool mixed = k_MixedLights.Contains(light.name);
-            light.lightmapBakeType = mixed ? LightmapBakeType.Mixed : LightmapBakeType.Baked;
-            if (mixed)
+            light.lightmapBakeType = LightmapBakeType.Mixed;
+            if (light.type == LightType.Directional)
             {
-                // Real-time point-light shadows would render the scene 6 more times per eye – never on Quest.
-                light.shadows = LightShadows.None;
+                // The sun needs real-time shadows: without them it would light the whole interior through the ceiling.
+                light.shadows = LightShadows.Soft;
+                light.shadowStrength = 1f;
             }
             else
             {
-                // Baked shadows are free at runtime and stop braziers/torches from leaking through columns and walls.
-                light.shadows = LightShadows.Soft;
-                if (light.type == LightType.Directional) light.shadowAngle = 1.5f;
-                else light.shapeRadius = 0.12f;
+                // Real-time point-light shadows would render the scene 6 more times per light – not affordable in VR.
+                light.shadows = LightShadows.None;
             }
             EditorUtility.SetDirty(light);
-            return mixed;
         }
 
-        static void PrepareStaticGeometry(out int lightmapped, out int probeLit, out int uvGenerated)
+        static void PrepareStaticGeometry(out int lightmapped, out int probeLit, out int uvGenerated, out int uvChecked)
         {
-            lightmapped = probeLit = uvGenerated = 0;
+            lightmapped = probeLit = uvGenerated = uvChecked = 0;
             foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 if ((GameObjectUtility.GetStaticEditorFlags(r.gameObject) & StaticEditorFlags.ContributeGI) == 0) continue;
@@ -149,6 +144,7 @@ namespace Legacies.EditorSetup
                 // gets stretched on long walls/thin slabs, so always replace it with the metre-proportional layout.
                 if (path.StartsWith(k_GeneratedMeshFolder, StringComparison.Ordinal))
                 {
+                    uvChecked++;
                     var before = mesh.uv2;
                     if (SanctuaryLightmapUVs.Generate(mesh) && !before.SequenceEqual(mesh.uv2))
                     {
@@ -269,8 +265,11 @@ namespace Legacies.EditorSetup
                 SetBool(so, "m_RequireOpaqueTexture", false, changes);          // extra full-screen copy per eye, not used
                 SetBool(so, "m_RequireDepthTexture", false, changes);           // same
                 SetBool(so, "m_AdditionalLightShadowsSupported", false, changes);
-                SetFloat(so, "m_ShadowDistance", 20f, changes);
+                SetBool(so, "m_MainLightShadowsSupported", true, changes);          // the sun through the ceiling holes
+                SetFloat(so, "m_ShadowDistance", 45f, changes);                     // whole sanctuary (36 m): no sunlight leaking far away
                 SetInt(so, "m_ShadowCascadeCount", 1, changes);
+                SetInt(so, "m_MainLightShadowmapResolution", quest ? 1024 : 2048, changes);
+                SetBool(so, "m_SoftShadowsSupported", !quest, changes);
                 SetBool(so, "m_MixedLightingSupported", true, changes);
                 SetBool(so, "m_ReflectionProbeBlending", true, changes);
                 SetBool(so, "m_ReflectionProbeBoxProjection", true, changes);

@@ -60,6 +60,20 @@ namespace Legacies.EditorSetup
                         log($"#INFO SELFTEST {(Mathf.Abs(eye - SanctuaryRig.EyeHeight) < 0.05f ? "✔" : "✖")} eye height {eye:0.00} m above the floor " +
                             $"(target {SanctuaryRig.EyeHeight:0.00}; tracking origin {origin.RequestedTrackingOriginMode}, near/far {origin.Camera.nearClipPlane}/{origin.Camera.farClipPlane})");
 
+                        var lights = Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+                        int mixed = lights.Count(l => l.lightmapBakeType == LightmapBakeType.Mixed);
+                        var sun = lights.FirstOrDefault(l => l.type == LightType.Directional);
+                        bool lightsOk = lights.Length > 0 && mixed == lights.Length && sun != null && sun.shadows != LightShadows.None;
+                        log($"#INFO SELFTEST {(lightsOk ? "✔" : "✖")} {mixed}/{lights.Length} lights real-time (Mixed); sun '{sun?.name}' shadows {sun?.shadows}, intensity {sun?.intensity:0.0}");
+
+                        var sim = Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None).FirstOrDefault(b => b != null && b.GetType().Name == "XRDeviceSimulator");
+                        int panels = sim != null ? sim.GetComponentsInChildren<Canvas>(true).Length : 0;
+                        log($"#INFO SELFTEST {(panels == 0 ? "✔" : "✖")} XR Device Simulator controls panel not shown at start ({panels} canvas)");
+
+                        var vig = Object.FindFirstObjectByType<TunnelingVignetteController>();
+                        if (vig != null)
+                            log($"#INFO SELFTEST {(vig.defaultParameters.apertureSize >= SanctuaryRig.VignetteAperture - 0.01f ? "✔" : "✖")} vignette aperture {vig.defaultParameters.apertureSize:0.00}, feathering {vig.defaultParameters.featheringEffect:0.00}");
+
                         var keyboard = Object.FindFirstObjectByType<KeyboardMoveProvider>();
                         if (keyboard == null) { log("#INFO SELFTEST ✖ KeyboardMoveProvider not found"); break; }
                         s_KeyboardStart = origin.transform.position;

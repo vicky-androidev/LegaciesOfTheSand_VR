@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Legacies.Atmosphere;
 using Legacies.Doors;
 using Legacies.Player;
 using Legacies.Puzzle;
@@ -55,6 +56,24 @@ namespace Legacies.EditorSetup
 
         static readonly Vector3 k_PlayerStart = new Vector3(0f, 0f, -8.8f);
         static readonly Vector3 k_Respawn = new Vector3(0f, 0f, 1.5f);
+
+        // Sprint 3: dim daylight falling steeply (20° from vertical) towards +Z through holes in the ceilings.
+        static readonly Vector3 k_SunEuler = new Vector3(70f, -20f, 0f);
+
+        /// <summary>Openings in the ceilings (world XZ rectangle + height of the ceiling's underside).</summary>
+        struct SkyHole { public string Name; public float X0, X1, Z0, Z1, CeilingY; }
+
+        // Each hole is placed so that, with k_SunEuler, its patch of sunlight lands on something meaningful.
+        static readonly SkyHole[] k_SkyHoles =
+        {
+            new SkyHole { Name = "Corridor_Collapse", X0 = -0.5f, X1 = 0.5f, Z0 = -10.1f, Z1 = -9.1f, CeilingY = CorrH },   // on the player's start
+            new SkyHole { Name = "Hall_PharaohLure", X0 = 0.12f, X1 = 1.12f, Z0 = 3.79f, Z1 = 4.79f, CeilingY = HallH },    // on the Pharaoh's seal (the decoy!)
+            new SkyHole { Name = "Hall_WestCrack", X0 = -2.7f, X1 = -2.25f, Z0 = 8.6f, Z1 = 11.2f, CeilingY = HallH },      // long crack, floor west of the altar
+            new SkyHole { Name = "Hall_EastCrack", X0 = 2.0f, X1 = 2.6f, Z0 = 1.0f, Z1 = 1.6f, CeilingY = HallH },          // on the fallen column E1
+            new SkyHole { Name = "Vault_Crack", X0 = -0.05f, X1 = 0.85f, Z0 = 19.21f, Z1 = 20.11f, CeilingY = VaultH },     // on the Rysunek Pośrednika
+        };
+
+        static IEnumerable<SkyHole> HolesAt(float ceilingY) => k_SkyHoles.Where(h => Mathf.Approximately(h.CeilingY, ceilingY));
 
         // Correct order on the altar, left → right as seen by the player (facing the door, +Z).
         static readonly GodSymbol[] k_Solution = { GodSymbol.Anubis, GodSymbol.Sekhmet, GodSymbol.Set, GodSymbol.Sobek };
@@ -148,15 +167,12 @@ namespace Legacies.EditorSetup
             BoxMinMax("CollapsedEntrance", walls, new Vector3(-outer, 0, endZ), new Vector3(outer, CorrH, z0), M.Sandstone);
 
             // Ceiling with a 1 × 1 m collapse hole above the start – the last daylight the player sees.
-            float hz0 = -10.1f, hz1 = -9.1f, ct = 0.3f;
-            var pieces = new[]
-            {
-                BoxMinMax("Ceiling_Corridor_Main", ceil, new Vector3(-outer, CorrH, hz1), new Vector3(outer, CorrH + ct, z1), M.SandstoneCeiling),
-                BoxMinMax("Ceiling_Corridor_End", ceil, new Vector3(-outer, CorrH, endZ), new Vector3(outer, CorrH + ct, hz0), M.SandstoneCeiling),
-                BoxMinMax("Ceiling_Corridor_HoleW", ceil, new Vector3(-outer, CorrH, hz0), new Vector3(-0.5f, CorrH + ct, hz1), M.SandstoneCeiling),
-                BoxMinMax("Ceiling_Corridor_HoleE", ceil, new Vector3(0.5f, CorrH, hz0), new Vector3(outer, CorrH + ct, hz1), M.SandstoneCeiling),
-            };
-            foreach (var p in pieces) p.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
+            SlabWithHoles("Ceiling_Corridor", ceil, -outer, outer, endZ, z1, CorrH, CorrH + 0.3f, M.SandstoneCeiling, HolesAt(CorrH));
+
+            // Two wall torches light the way to the hall
+            var torches = Group("WallTorches", root);
+            WallTorch(torches, "Torch_Corridor_W", new Vector3(-(CorrHalfW - 0.15f), 2.2f, -6.5f), -1f);
+            WallTorch(torches, "Torch_Corridor_E", new Vector3(CorrHalfW - 0.15f, 2.2f, -3.0f), 1f);
 
             // Rubble of the collapse (blocks the way back)
             var rubble = Group("Rubble", root);
@@ -204,13 +220,8 @@ namespace Legacies.EditorSetup
             BoxMinMax("Wall_Hall_North_E", wallG, new Vector3(DoorHalfW, 0, HallLen), new Vector3(ox, HallH, zN), M.Sandstone);
             BoxMinMax("Wall_Hall_North_Lintel", wallG, new Vector3(-DoorHalfW, DoorH, HallLen), new Vector3(DoorHalfW, HallH, zN), M.Sandstone);
 
-            // Ceiling at 6 m
-            foreach (var c in new[]
-                     {
-                         BoxMinMax("Ceiling_Hall_South", ceilG, new Vector3(-ox, HallH, zS), new Vector3(ox, HallH + 0.4f, zMid), M.SandstoneCeiling),
-                         BoxMinMax("Ceiling_Hall_North", ceilG, new Vector3(-ox, HallH, zMid), new Vector3(ox, HallH + 0.4f, zN), M.SandstoneCeiling),
-                     })
-                c.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
+            // Ceiling at 6 m, broken by holes and cracks through which the sun falls into the hall
+            SlabWithHoles("Ceiling_Hall", ceilG, -ox, ox, zS, zN, HallH, HallH + 0.4f, M.SandstoneCeiling, HolesAt(HallH));
 
             return floors;
         }
@@ -275,12 +286,7 @@ namespace Legacies.EditorSetup
             // Wall torches
             var torches = Group("WallTorches", hall);
             foreach (var side in new[] { -1f, 1f })
-            {
-                var t = Group(side < 0 ? "Torch_W" : "Torch_E", torches);
-                t.localPosition = new Vector3(side * (HallHalfW - 0.15f), 2.4f, 10f);
-                Cylinder("Stick", t, Vector3.zero, 0.06f, 0.5f, M.Bronze, new Vector3(0, 0, side * 30f), collider: false);
-                Flame(t, new Vector3(-side * 0.13f, 0.26f, 0), 0.14f);
-            }
+                WallTorch(torches, side < 0 ? "Torch_W" : "Torch_E", new Vector3(side * (HallHalfW - 0.15f), 2.4f, 10f), side);
 
             // Rubble around the broken columns
             var rubble = Group("Rubble", hall);
@@ -462,16 +468,8 @@ namespace Legacies.EditorSetup
             BoxMinMax("Wall_Vault_E", shell, new Vector3(VaultHalf, 0, z0), new Vector3(o, VaultH, z1), M.Sandstone);
             BoxMinMax("Wall_Vault_N", shell, new Vector3(-o, 0, z1), new Vector3(o, VaultH, zo), M.Sandstone);
 
-            // Ceiling with a crack above the pedestal: a shaft of sunlight falls on the Rysunek
-            float cz0 = VaultCenterZ - 0.5f, cz1 = VaultCenterZ + 0.5f, top = VaultH + 0.3f;
-            foreach (var c in new[]
-                     {
-                         BoxMinMax("Ceiling_Vault_S", shell, new Vector3(-o, VaultH, z0), new Vector3(o, top, cz0), M.SandstoneCeiling),
-                         BoxMinMax("Ceiling_Vault_N", shell, new Vector3(-o, VaultH, cz1), new Vector3(o, top, zo), M.SandstoneCeiling),
-                         BoxMinMax("Ceiling_Vault_W", shell, new Vector3(-o, VaultH, cz0), new Vector3(-0.5f, top, cz1), M.SandstoneCeiling),
-                         BoxMinMax("Ceiling_Vault_E", shell, new Vector3(0.5f, VaultH, cz0), new Vector3(o, top, cz1), M.SandstoneCeiling),
-                     })
-                c.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
+            // Ceiling with a crack: a shaft of sunlight falls on the Rysunek
+            SlabWithHoles("Ceiling_Vault", shell, -o, o, z0, zo, VaultH, VaultH + 0.3f, M.SandstoneCeiling, HolesAt(VaultH));
 
             var ped = Group("Pedestal_Altar", vault);
             ped.localPosition = new Vector3(0, 0, VaultCenterZ);
@@ -484,6 +482,11 @@ namespace Legacies.EditorSetup
             var fr = Group("Frescoes", vault);
             Box("Fresco_Vault_W", fr, new Vector3(-VaultHalf + 0.015f, 2.1f, VaultCenterZ), new Vector3(0.03f, 1.8f, 2.6f), M.Fresco, collider: false);
             Box("Fresco_Vault_E", fr, new Vector3(VaultHalf - 0.015f, 2.1f, VaultCenterZ), new Vector3(0.03f, 1.8f, 2.6f), M.Fresco, collider: false);
+
+            // Two braziers flank Osiris
+            var braziers = Group("Braziers", vault);
+            Brazier(braziers, "Brazier_Vault_W", new Vector3(-2.5f, 0f, VaultZ1 - 2.1f));
+            Brazier(braziers, "Brazier_Vault_E", new Vector3(2.5f, 0f, VaultZ1 - 2.1f));
 
             BuildCurtain(Group("BandageCurtain", vault), VaultZ0 + 0.25f);
             return new[] { floor };
@@ -547,6 +550,51 @@ namespace Legacies.EditorSetup
             }
         }
 
+        static void WallTorch(Transform parent, string name, Vector3 pos, float side)
+        {
+            var t = Group(name, parent);
+            t.localPosition = pos;
+            Cylinder("Stick", t, Vector3.zero, 0.06f, 0.5f, M.Bronze, new Vector3(0, 0, side * 30f), collider: false);
+            Flame(t, new Vector3(-side * 0.13f, 0.26f, 0), 0.14f);
+        }
+
+        /// <summary>
+        /// A horizontal slab (ceiling) from (x0, z0) to (x1, z1) with rectangular holes cut out: split into Z strips at
+        /// the hole edges, then each strip into the X intervals between holes. Pieces cast shadows on both sides.
+        /// </summary>
+        static void SlabWithHoles(string name, Transform parent, float x0, float x1, float z0, float z1, float y0, float y1,
+                                  Material mat, IEnumerable<SkyHole> holes)
+        {
+            var list = holes.ToList();
+            var zs = new List<float> { z0, z1 };
+            foreach (var h in list)
+            {
+                if (h.Z0 > z0 && h.Z0 < z1) zs.Add(h.Z0);
+                if (h.Z1 > z0 && h.Z1 < z1) zs.Add(h.Z1);
+            }
+            zs = zs.Distinct().OrderBy(z => z).ToList();
+
+            int index = 0;
+            void Piece(float xa, float xb, float za, float zb)
+            {
+                if (xb - xa < 0.01f || zb - za < 0.01f) return;
+                var go = BoxMinMax($"{name}_{index++:00}", parent, new Vector3(xa, y0, za), new Vector3(xb, y1, zb), mat);
+                go.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.TwoSided;
+            }
+
+            for (int k = 0; k < zs.Count - 1; k++)
+            {
+                float za = zs[k], zb = zs[k + 1], zm = (za + zb) / 2f;
+                float x = x0;
+                foreach (var h in list.Where(hole => zm > hole.Z0 && zm < hole.Z1).OrderBy(hole => hole.X0))
+                {
+                    Piece(x, Mathf.Min(h.X0, x1), za, zb);
+                    x = Mathf.Max(x, h.X1);
+                }
+                Piece(x, x1, za, zb);
+            }
+        }
+
         static void Brazier(Transform parent, string name, Vector3 pos)
         {
             var b = Group(name, parent);
@@ -573,33 +621,102 @@ namespace Legacies.EditorSetup
 
         static void BuildLighting(Transform p)
         {
-            var sun = NewLight("Sun_ThroughCeilingCracks", p, LightType.Directional, new Color(1f, 0.93f, 0.8f), 2.2f);
-            sun.transform.rotation = Quaternion.Euler(82f, -25f, 0f);
+            // Dim, slightly cold-yellow daylight. It is real-time (Mixed) with real-time shadows, so it only reaches
+            // the inside of the sanctuary through the holes and cracks in the ceilings (k_SkyHoles).
+            var sun = NewLight("Sun_ThroughCeilingCracks", p, LightType.Directional, new Color(0.86f, 0.88f, 0.70f), 1.4f);
+            sun.transform.rotation = Quaternion.Euler(k_SunEuler);
             sun.shadows = LightShadows.Soft;
             sun.shadowStrength = 1f;
 
+            // Warm, flickering fire light. Short ranges so the light does not leak through the 0.6–1 m walls.
+            var fire = new Color(1f, 0.52f, 0.2f);
             var corridor = Group("Corridor", p);
-            Point("Corridor_Torch", corridor, new Vector3(0, 2.6f, -3f), new Color(1f, 0.62f, 0.3f), 1.4f, 6f);
+            Point("Torch_Corridor_W_Light", corridor, new Vector3(-(CorrHalfW - 0.45f), 2.6f, -6.5f), fire, 1.5f, 4.5f);
+            Point("Torch_Corridor_E_Light", corridor, new Vector3(CorrHalfW - 0.45f, 2.6f, -3.0f), fire, 1.5f, 4.5f);
 
             var hall = Group("MainHall", p);
-            var warm = new Color(1f, 0.56f, 0.25f);
-            Point("Brazier_Entrance_W_Light", hall, new Vector3(-2.6f, 1.35f, 0.9f), warm, 2.4f, 7f);
-            Point("Brazier_Entrance_E_Light", hall, new Vector3(2.6f, 1.35f, 0.9f), warm, 2.4f, 7f);
-            Point("Torch_W_Light", hall, new Vector3(-(HallHalfW - 0.45f), 2.8f, 10f), warm, 1.8f, 6f);
-            Point("Torch_E_Light", hall, new Vector3(HallHalfW - 0.45f, 2.8f, 10f), warm, 1.8f, 6f);
-            Point("Brazier_Puzzle_W_Light", hall, new Vector3(-3f, 1.35f, 13.8f), warm, 3f, 8f);
-            Point("Brazier_Puzzle_E_Light", hall, new Vector3(3f, 1.35f, 13.8f), warm, 3f, 8f);
+            Point("Brazier_Entrance_W_Light", hall, new Vector3(-2.6f, 1.35f, 0.9f), fire, 2.2f, 5f);
+            Point("Brazier_Entrance_E_Light", hall, new Vector3(2.6f, 1.35f, 0.9f), fire, 2.2f, 5f);
+            Point("Torch_W_Light", hall, new Vector3(-(HallHalfW - 0.45f), 2.8f, 10f), fire, 1.6f, 5f);
+            Point("Torch_E_Light", hall, new Vector3(HallHalfW - 0.45f, 2.8f, 10f), fire, 1.6f, 5f);
+            Point("Brazier_Puzzle_W_Light", hall, new Vector3(-3f, 1.35f, 13.8f), fire, 2.6f, 4.2f);
+            Point("Brazier_Puzzle_E_Light", hall, new Vector3(3f, 1.35f, 13.8f), fire, 2.6f, 4.2f);
 
             var vault = Group("Vault", p);
-            Point("Artifact_Glow", vault, new Vector3(0, 1.45f, VaultCenterZ), new Color(0.4f, 0.65f, 1f), 1.0f, 2.5f);
-            Point("Vault_Fill", vault, new Vector3(0, 3.6f, VaultZ0 + 1.6f), new Color(1f, 0.7f, 0.45f), 0.8f, 6f);
+            Point("Brazier_Vault_W_Light", vault, new Vector3(-2.5f, 1.35f, VaultZ1 - 2.1f), fire, 1.8f, 4f);
+            Point("Brazier_Vault_E_Light", vault, new Vector3(2.5f, 1.35f, VaultZ1 - 2.1f), fire, 1.8f, 4f);
+            // Mysterious blue glow of the Rysunek Pośrednika – slowly "breathing"
+            var glow = Point("Artifact_Glow", vault, new Vector3(0, 1.45f, VaultCenterZ), new Color(0.3f, 0.55f, 1f), 2.2f, 3f);
+            var pulse = glow.GetComponent<LightPulse>();
+            pulse.mode = LightPulse.Mode.Breathe;
+            pulse.amplitude = 0.25f;
+            pulse.speed = 0.35f;
+
+            BuildLightShafts(Group("LightShafts", p));
         }
 
-        static void Point(string name, Transform parent, Vector3 pos, Color c, float intensity, float range)
+        /// <summary>Visible sun rays: one soft additive cylinder per ceiling hole, from the hole down to the floor.</summary>
+        static void BuildLightShafts(Transform parent)
+        {
+            var mat = LightShaftMaterial();
+            if (mat == null) return;
+            var dir = Quaternion.Euler(k_SunEuler) * Vector3.forward; // direction the light travels
+            foreach (var h in k_SkyHoles)
+            {
+                var top = new Vector3((h.X0 + h.X1) / 2f, h.CeilingY + 0.15f, (h.Z0 + h.Z1) / 2f);
+                float length = top.y / -dir.y;
+                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                go.name = $"LightShaft_{h.Name}";
+                go.transform.SetParent(parent, false);
+                go.transform.position = top + dir * (length / 2f);
+                go.transform.rotation = Quaternion.FromToRotation(Vector3.up, -dir);
+                go.transform.localScale = new Vector3((h.X1 - h.X0) * 0.95f, length / 2f, (h.Z1 - h.Z0) * 0.95f);
+                Object.DestroyImmediate(go.GetComponent<Collider>());
+                var r = go.GetComponent<MeshRenderer>();
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                r.lightProbeUsage = LightProbeUsage.Off;
+                r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            }
+        }
+
+        static Material LightShaftMaterial()
+        {
+            const string path = "Assets/_Project/Art/Materials/M_LightShaft.mat";
+            var shader = Shader.Find("Legacies/LightShaft");
+            if (shader == null)
+            {
+                SetupState.Log("Shader 'Legacies/LightShaft' not found (Assets/_Project/Art/Shaders/LightShaft.shader) – visible light shafts skipped.", true);
+                return null;
+            }
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(shader) { name = "M_LightShaft" };
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.shader = shader;
+            m.SetColor("_Color", new Color(0.9f, 0.92f, 0.75f, 1f));
+            m.SetFloat("_Intensity", 0.1f);
+            m.SetFloat("_EdgePower", 2.5f);
+            m.SetFloat("_BottomFade", 0.45f);
+            m.SetFloat("_TopFade", 0.92f);
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        static Light Point(string name, Transform parent, Vector3 pos, Color c, float intensity, float range)
         {
             var l = NewLight(name, parent, LightType.Point, c, intensity);
             l.transform.position = pos;
             l.range = range;
+            var pulse = l.gameObject.AddComponent<LightPulse>(); // flame flicker by default
+            pulse.mode = LightPulse.Mode.Flicker;
+            pulse.amplitude = 0.08f;
+            pulse.speed = 3f;
+            return l;
         }
 
         static Light NewLight(string name, Transform parent, LightType type, Color color, float intensity)
@@ -610,8 +727,8 @@ namespace Legacies.EditorSetup
             l.type = type;
             l.color = color;
             l.intensity = intensity;
-            l.shadows = LightShadows.None;
-            l.lightmapBakeType = LightmapBakeType.Realtime; // final Baked/Mixed modes + baked shadows: SanctuaryLighting.Apply
+            l.shadows = LightShadows.None;                  // real-time point shadows are too expensive in VR
+            l.lightmapBakeType = LightmapBakeType.Mixed;    // real-time direct light + baked bounce (SanctuaryLighting.Apply)
             return l;
         }
 

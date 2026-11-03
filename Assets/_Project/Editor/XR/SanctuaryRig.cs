@@ -36,6 +36,10 @@ namespace Legacies.EditorSetup
         public const float WalkSpeed = 1.8f;
         public const float SnapTurnDegrees = 45f;
 
+        // Tunneling vignette: 1 = no vignette, 0 = fully closed. The Starter Assets default (0.7, feather 0.2) felt too strong.
+        public const float VignetteAperture = 0.85f;
+        public const float VignetteFeathering = 0.4f;
+
         static readonly string[] k_FloorNames =
             { "Floor_Corridor", "Floor_Hall_0", "Floor_Hall_1", "Floor_Hall_2", "Floor_Hall_3", "Floor_Vault" };
 
@@ -73,10 +77,12 @@ namespace Legacies.EditorSetup
             var keyboard = EnsureKeyboardMove(origin);
             int vignetteProviders = ConfigureVignette(origin);
             int areas = EnsureTeleportAreas();
+            int simulators = HideSimulatorControlsPanel();
 
             SetupState.Log($"Sprint 3-4 rig: tracking origin {origin.RequestedTrackingOriginMode}, camera Y offset {origin.CameraYOffset:0.00} m, " +
                            $"clip {NearClip}/{FarClip} m; walk {WalkSpeed} m/s (stick + keyboard '{keyboard.name}'), snap turn {SnapTurnDegrees}°, " +
-                           $"jump off; vignette on {vignetteProviders} providers; teleportation areas: {areas}.");
+                           $"jump off; vignette on {vignetteProviders} providers (aperture {VignetteAperture}, feathering {VignetteFeathering}); " +
+                           $"teleportation areas: {areas}; simulator controls panel hidden on {simulators} simulator(s).");
         }
 
         static void ConfigureCamera(XROrigin origin)
@@ -184,8 +190,19 @@ namespace Legacies.EditorSetup
                 return 0;
             }
 
+            // Softer vignette: wider opening, softer edge, gentle fade in/out.
+            var p = vignette.defaultParameters;
+            p.apertureSize = VignetteAperture;
+            p.featheringEffect = VignetteFeathering;
+            p.easeInTime = 0.3f;
+            p.easeOutTime = 0.4f;
+            p.easeOutDelayTime = 0f;
+            p.vignetteColor = Color.black;
+            p.vignetteColorBlend = Color.black;
+
             var list = vignette.locomotionVignetteProviders;
             list.RemoveAll(e => e == null || e.locomotionProvider == null);
+            foreach (var e in list) e.overrideDefaultParameters = false; // every provider uses the default above
             foreach (var lp in origin.GetComponentsInChildren<LocomotionProvider>(true))
             {
                 if (!DerivesFrom(lp.GetType(), "ContinuousMoveProvider", "ContinuousTurnProvider", "TwoHandedGrabMoveProvider")) continue;
@@ -195,6 +212,26 @@ namespace Legacies.EditorSetup
             }
             Record(vignette);
             return list.Count;
+        }
+
+        /// <summary>
+        /// The XR Device Simulator spawns its key-binding panel ("XR Device Simulator UI") on start. The game should
+        /// start clean, so the prefab reference is cleared on the scene's simulator (the simulator itself keeps working).
+        /// </summary>
+        static int HideSimulatorControlsPanel()
+        {
+            int count = 0;
+            foreach (var b in Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (b == null || b.GetType().Name != "XRDeviceSimulator") continue;
+                var so = new SerializedObject(b);
+                var ui = so.FindProperty("m_DeviceSimulatorUI");
+                if (ui == null) continue;
+                ui.objectReferenceValue = null;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                count++;
+            }
+            return count;
         }
 
         static int EnsureTeleportAreas()
