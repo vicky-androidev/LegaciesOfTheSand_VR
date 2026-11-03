@@ -227,12 +227,29 @@ namespace Legacies.EditorSetup
                 var so = new SerializedObject(b);
                 var ui = so.FindProperty("m_DeviceSimulatorUI");
                 if (ui == null) continue;
+                var prefab = ui.objectReferenceValue as GameObject;
+                if (prefab == null) prefab = FindSimulatorPanelPrefab();
                 ui.objectReferenceValue = null;
                 so.ApplyModifiedPropertiesWithoutUndo();
+
+                // …but it can still be opened on demand with the I key
+                var toggle = b.GetComponent<SimulatorHelpToggle>();
+                if (toggle == null) toggle = b.gameObject.AddComponent<SimulatorHelpToggle>();
+                toggle.panelPrefab = prefab;
+                toggle.toggleKey = UnityEngine.InputSystem.Key.I;
+                toggle.showOnStart = false;
+                EditorUtility.SetDirty(toggle);
                 count++;
             }
             return count;
         }
+
+        static GameObject FindSimulatorPanelPrefab() =>
+            AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Samples" })
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(p => System.IO.Path.GetFileName(p) == "XR Device Simulator UI.prefab")
+                .Select(AssetDatabase.LoadAssetAtPath<GameObject>)
+                .FirstOrDefault(g => g != null);
 
         static int EnsureTeleportAreas()
         {

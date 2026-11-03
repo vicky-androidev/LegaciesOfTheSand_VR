@@ -35,7 +35,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
             public void Initialize(InputAction action, string name, Sprite icon)
             {
                 m_Action = action;
-                m_BindText.text = m_Action?.controls[0].displayName;
+                m_BindText.text = m_Action?.controls[0].LatinDisplayName();
                 m_TitleText.text = $"[{name}]";
                 if (icon != null)
                     m_Sprite = icon;

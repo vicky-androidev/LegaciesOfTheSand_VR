@@ -99,11 +99,11 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
 #pragma warning disable CS0618
         internal void Initialize(XRDeviceSimulator simulator)
         {
-            m_PrimaryButtonText.text = simulator.primaryButtonAction.action.controls[0].displayName;
-            m_SecondaryButtonText.text = simulator.secondaryButtonAction.action.controls[0].displayName;
-            m_GripButtonText.text = simulator.gripAction.action.controls[0].displayName;
-            m_TriggerButtonText.text = simulator.triggerAction.action.controls[0].displayName;
-            m_MenuButtonText.text = simulator.menuAction.action.controls[0].displayName;
+            m_PrimaryButtonText.text = simulator.primaryButtonAction.action.controls[0].LatinDisplayName();
+            m_SecondaryButtonText.text = simulator.secondaryButtonAction.action.controls[0].LatinDisplayName();
+            m_GripButtonText.text = simulator.gripAction.action.controls[0].LatinDisplayName();
+            m_TriggerButtonText.text = simulator.triggerAction.action.controls[0].LatinDisplayName();
+            m_MenuButtonText.text = simulator.menuAction.action.controls[0].LatinDisplayName();
 
             var disabledImgColor = m_MainUIManager.disabledColor;
             m_ThumbstickButtonImage.color = disabledImgColor;
@@ -117,7 +117,7 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
                 simulator.restingHandAxis2DAction.action.controls :
                 simulator.axis2DAction.action.controls;
 
-            m_ThumbstickButtonText.text = $"{controls[0].displayName}, {controls[1].displayName}, {controls[2].displayName}, {controls[3].displayName}";
+            m_ThumbstickButtonText.text = $"{controls[0].LatinDisplayName()}, {controls[1].LatinDisplayName()}, {controls[2].LatinDisplayName()}, {controls[3].LatinDisplayName()}";
 
             UpdateButtonVisuals(active, m_PrimaryButtonIcon, m_PrimaryButtonText, simulator.primaryButtonAction.action.controls[0]);
             UpdateButtonVisuals(active, m_SecondaryButtonIcon, m_SecondaryButtonText, simulator.secondaryButtonAction.action.controls[0]);

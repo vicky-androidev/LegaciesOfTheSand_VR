@@ -505,24 +505,24 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
             m_XRDeviceSimulatorMainPanel.GetComponent<Image>().color = bckgrdColor;
             m_XRDeviceSimulatorCollapsedPanel.GetComponent<Image>().color = bckgrdColor;
 
-            m_CycleDevicesText.text = m_Simulator.cycleDevicesAction.action.controls[0].displayName;
+            m_CycleDevicesText.text = m_Simulator.cycleDevicesAction.action.controls[0].LatinDisplayName();
 
             // Headset
             var toggleManipulateBodyActionControl = m_Simulator.toggleManipulateBodyAction.action.controls[0];
-            m_HeadsetSelectedValueText.text = $"{toggleManipulateBodyActionControl.displayName}";
+            m_HeadsetSelectedValueText.text = $"{toggleManipulateBodyActionControl.LatinDisplayName()}";
 
             var ctrlsBinding1 = m_Simulator.axis2DAction.action.controls;
             var ctrlsBinding2 = m_Simulator.keyboardYTranslateAction.action.controls;
-            m_HeadsetMoveValueText.text = $"{ctrlsBinding1[0].displayName},{ctrlsBinding1[1].displayName},{ctrlsBinding1[2].displayName},{ctrlsBinding1[3].displayName} + " +
-                $"{ctrlsBinding2[0].displayName},{ctrlsBinding2[1].displayName}";
+            m_HeadsetMoveValueText.text = $"{ctrlsBinding1[0].LatinDisplayName()},{ctrlsBinding1[1].LatinDisplayName()},{ctrlsBinding1[2].LatinDisplayName()},{ctrlsBinding1[3].LatinDisplayName()} + " +
+                $"{ctrlsBinding2[0].LatinDisplayName()},{ctrlsBinding2[1].LatinDisplayName()}";
 
-            m_CursorLockValueText.text = m_Simulator.toggleCursorLockAction.action.controls[0].displayName;
+            m_CursorLockValueText.text = m_Simulator.toggleCursorLockAction.action.controls[0].LatinDisplayName();
             m_CursorLockButton.color = Cursor.lockState == CursorLockMode.Locked ? selectedColor : buttonColor;
 
 #pragma warning disable CS0618
             m_HeadsetLookButtonText.text = m_Simulator.mouseTransformationMode == XRDeviceSimulator.TransformationMode.Translate ? k_TranslateLookText : k_RotateLookText;
 #pragma warning restore CS0618
-            m_MouseModeValueText.text = m_Simulator.toggleMouseTransformationModeAction.action.controls[0].displayName;
+            m_MouseModeValueText.text = m_Simulator.toggleMouseTransformationModeAction.action.controls[0].LatinDisplayName();
 
             var manipulateHeadActionControl = m_Simulator.manipulateHeadAction.action.controls[0];
             m_HeadsetLookValueIcon.sprite = GetInputIcon(manipulateHeadActionControl);
@@ -534,12 +534,12 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
                 if (manipulateHeadActionControl.name.Equals("leftButton"))
                     m_HeadsetLookValueIcon.transform.localScale = new Vector3(-1f, 1f, 1f);
             }
-            m_HeadsetLookValueText.text = manipulateHeadActionControl.device.name == k_MouseDeviceType ? k_MouseDeviceType : manipulateHeadActionControl.displayName;
+            m_HeadsetLookValueText.text = manipulateHeadActionControl.device.name == k_MouseDeviceType ? k_MouseDeviceType : manipulateHeadActionControl.LatinDisplayName();
 
             m_LeftController.Initialize(m_Simulator);
             m_RightController.Initialize(m_Simulator);
-            var toggleSlashHoldLeftText = $"{m_Simulator.toggleManipulateLeftAction.action.controls[0].displayName} / {m_Simulator.manipulateLeftAction.action.controls[0].displayName} [Hold]";
-            var toggleSlashHoldRightText = $"{m_Simulator.toggleManipulateRightAction.action.controls[0].displayName} / {m_Simulator.manipulateRightAction.action.controls[0].displayName} [Hold]";
+            var toggleSlashHoldLeftText = $"{m_Simulator.toggleManipulateLeftAction.action.controls[0].LatinDisplayName()} / {m_Simulator.manipulateLeftAction.action.controls[0].LatinDisplayName()} [Hold]";
+            var toggleSlashHoldRightText = $"{m_Simulator.toggleManipulateRightAction.action.controls[0].LatinDisplayName()} / {m_Simulator.manipulateRightAction.action.controls[0].LatinDisplayName()} [Hold]";
             m_LeftControllerButtonText.text = toggleSlashHoldLeftText;
             m_RightControllerButtonText.text = toggleSlashHoldRightText;
 
@@ -591,9 +591,9 @@ namespace UnityEngine.XR.Interaction.Toolkit.Samples.DeviceSimulator
 
         void UpdateDeviceInputMethod()
         {
-            var toggleManipulateText = $"{m_Simulator.toggleManipulateLeftAction.action.controls[0].displayName}, {m_Simulator.toggleManipulateRightAction.action.controls[0].displayName} [Toggle]";
+            var toggleManipulateText = $"{m_Simulator.toggleManipulateLeftAction.action.controls[0].LatinDisplayName()}, {m_Simulator.toggleManipulateRightAction.action.controls[0].LatinDisplayName()} [Toggle]";
 #if XR_HANDS_1_1_OR_NEWER
-            var modeChangeText = m_Simulator.handControllerModeAction != null ? $"{m_Simulator.handControllerModeAction.action.controls[0].displayName}" : string.Empty;
+            var modeChangeText = m_Simulator.handControllerModeAction != null ? $"{m_Simulator.handControllerModeAction.action.controls[0].LatinDisplayName()}" : string.Empty;
 #else
             var modeChangeText = string.Empty;
 #endif
