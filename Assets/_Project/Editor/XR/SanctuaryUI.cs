@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using Legacies.Core;
 using Legacies.Interface;
 using Legacies.Puzzle;
@@ -23,6 +24,7 @@ using UnityEngine.XR.Interaction.Toolkit.Locomotion.Comfort;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Movement;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Turning;
+using UnityEngine.XR.Interaction.Toolkit.Transformers;
 using UnityEngine.XR.Interaction.Toolkit.UI;
 using Object = UnityEngine.Object;
 
@@ -35,10 +37,12 @@ namespace Legacies.EditorSetup
     ///    with glowing blue engraved lines like the Rysunek Pośrednika and two black ritual candles. World-space canvas
     ///    (1 × 1.3 m) + Tracked Device Graphic Raycaster. "Begin the Rite" → candles gutter out, the stele sinks.
     ///    Settings: snap turn step, comfort vignette, language (English / Polish).
-    ///  • HUD: the objective scroll – appears in front of the player when the objective changes, shows the objective and
-    ///    the four Covenant hieroglyphs (puzzle progress); recalled with Y / F; nothing stays in the field of view.
+    ///  • HUD: the task scroll behind the right shoulder (ShoulderHolster + XRSocketInteractor, interaction layer
+    ///    "TaskScroll") – taken with the hand it unrolls and shows the objective and the four Covenant hieroglyphs
+    ///    (puzzle progress); Y / F presents it. Plus a short notification papyrus when the objective changes.
     ///  • Fonts (OFL): Cinzel SemiBold (titles), Cormorant Garamond Medium / Medium Italic (text), Noto Sans Egyptian
-    ///    Hieroglyphs (subset: ornaments + god glyphs) → dynamic TMP font assets in Art/Fonts.
+    ///    Hieroglyphs (10 signs remapped to the Private Use Area U+E000…, TMP does not find code points above U+FFFF)
+    ///    → dynamic TMP font assets in Art/Fonts.
     ///  • Amulets: idle blue glow for the four gods (not for the Pharaoh's seal), hover/held highlight, the god's
     ///    hieroglyph inlaid on top.
     ///  • Input: EventSystem with the XR UI Input Module; UI interaction on the Near-Far interactors, off on the
@@ -68,23 +72,38 @@ namespace Legacies.EditorSetup
         static readonly Color Ink = new Color(0.17f, 0.10f, 0.04f, 1f);
         static readonly Color InkFaded = new Color(0.36f, 0.20f, 0.06f, 1f);
 
-        // Hieroglyphs (Gardiner): E15 jackal (Anubis), E23 lion (Sekhmet), E20 Set animal, I3 crocodile (Sobek), N5 sun (Ra – the Pharaoh)
+        // Hieroglyphs (Gardiner) in LegaciesHieroglyphs-PUA.ttf: E000 E15 jackal (Anubis), E001 E23 lion (Sekhmet),
+        // E002 E20 Set animal, E003 I3 crocodile (Sobek), E004 N5 sun (Ra – the Pharaoh), E005 Eye of Horus, E006 ankh,
+        // E007 scarab, E008 djed, E009 was-sceptre
         static readonly Dictionary<GodSymbol, int> k_GodGlyph = new Dictionary<GodSymbol, int>
         {
-            { GodSymbol.Anubis, 0x130E2 }, { GodSymbol.Sekhmet, 0x130ED }, { GodSymbol.Set, 0x130E9 },
-            { GodSymbol.Sobek, 0x1318A }, { GodSymbol.PharaohSeal, 0x131F3 },
+            { GodSymbol.Anubis, 0xE000 }, { GodSymbol.Sekhmet, 0xE001 }, { GodSymbol.Set, 0xE002 },
+            { GodSymbol.Sobek, 0xE003 }, { GodSymbol.PharaohSeal, 0xE004 },
         };
         static readonly GodSymbol[] k_CovenantOrder = { GodSymbol.Anubis, GodSymbol.Sekhmet, GodSymbol.Set, GodSymbol.Sobek };
         static readonly string[] k_GodKeys = { "god.anubis", "god.sekhmet", "god.set", "god.sobek" };
         // Eye of Horus · ankh · scarab · ankh · Eye of Horus
-        static readonly string k_Ornament = string.Join("  ", new[] { 0x13080, 0x132F9, 0x131A3, 0x132F9, 0x13080 }.Select(char.ConvertFromUtf32));
-        static readonly uint[] k_GlyphFontChars = { 0x13080, 0x132F9, 0x131A3, 0x132BD, 0x13340, 0x130E2, 0x130ED, 0x130E9, 0x1318A, 0x131F3, 0x20 };
+        static readonly string k_Ornament = string.Join("  ", new[] { 0xE005, 0xE006, 0xE007, 0xE006, 0xE005 }.Select(char.ConvertFromUtf32));
+        static readonly uint[] k_GlyphFontChars = { 0xE000, 0xE001, 0xE002, 0xE003, 0xE004, 0xE005, 0xE006, 0xE007, 0xE008, 0xE009, 0x20 };
+
+        const string k_ScrollLayer = "TaskScroll";
+        const int k_ScrollLayerIndex = 30;
+
+        /// <summary>Left over from earlier Sprint 5 iterations – deleted on the next build.</summary>
+        static readonly string[] k_Obsolete =
+        {
+            "Assets/_Project/Scripts/Runtime/Interface/WristHudVisibility.cs",
+            "Assets/_Project/Art/UI/Textures/T_UI_Papyrus.png",
+            "Assets/_Project/Art/Fonts/Egyptian Hieroglyphs SDF.asset",
+            "Assets/_Project/Art/Fonts/NotoSansEgyptianHieroglyphs-Subset.ttf",
+            "Assets/_Project/Art/UI/Materials/MT_EgyptianHieroglyphsSDF_Halo.mat",
+        };
 
         const string k_LatinChars =
             " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~" +
             "ĄĆĘŁŃÓŚŹŻąćęłńóśźż°·–—‘’“”„…";
 
-        static Sprite s_Slab, s_ButtonSlab, s_ButtonFrame, s_PapyrusWide, s_Seal, s_Ankh, s_Line;
+        static Sprite s_Slab, s_ButtonSlab, s_ButtonFrame, s_PapyrusWide, s_Sheet, s_Seal, s_Ankh, s_Line;
         static TMP_FontAsset s_TitleFont, s_BodyFont, s_ItalicFont, s_GlyphFont;
         static readonly Dictionary<string, Material> s_Materials = new Dictionary<string, Material>();
 
@@ -152,12 +171,19 @@ namespace Legacies.EditorSetup
             hudRoot.SetParent(root, false);
             var hud = hudRoot.gameObject.AddComponent<ObjectiveHud>();
             var scroll = BuildObjectiveScroll(hudRoot, cam, hud);
+            int scrollMask = EnsureInteractionLayer(k_ScrollLayerIndex, k_ScrollLayer);
+            var task = BuildTaskScroll(hudRoot, origin, cam, hud, scrollMask);
+            foreach (var nf in origin.GetComponentsInChildren<NearFarInteractor>(true))
+            {
+                nf.interactionLayers = nf.interactionLayers.value | scrollMask; // hands can take the scroll
+                Record(nf);
+            }
 
             // Game state: lock walking + teleport while the menu is open, hide the HUD
             gsm.initialState = GameState.MainMenu;
             gsm.movesLockedInMenu = origin.GetComponentsInChildren<ContinuousMoveProvider>(true);
             gsm.disabledInMenu = origin.GetComponentsInChildren<TeleportationProvider>(true).Cast<Behaviour>().ToArray();
-            gsm.hiddenInMenu = new[] { scroll };
+            gsm.hiddenInMenu = new[] { scroll, task.gameObject, task.holster.gameObject };
 
             // Events
             UnityEventTools.AddPersistentListener(gsm.onGameStarted, new UnityAction(hud.OnGameStarted));
@@ -187,6 +213,7 @@ namespace Legacies.EditorSetup
 
             SetLayerRecursively(menu.GetComponentInChildren<Canvas>(true).gameObject, LayerMask.NameToLayer("UI"));
             SetLayerRecursively(scroll, LayerMask.NameToLayer("UI"));
+            SetLayerRecursively(task.sheetCanvas.gameObject, LayerMask.NameToLayer("UI"));
 
             EditorUtility.SetDirty(gsm);
             EditorUtility.SetDirty(hud);
@@ -194,7 +221,8 @@ namespace Legacies.EditorSetup
             AssetDatabase.SaveAssets();
 
             SetupState.Log($"Sprint 5 UI: start menu on the Stele of the Covenant (z {k_StelePos.z}), world-space canvas + Tracked Device Graphic Raycaster; " +
-                           $"EventSystem '{eventSystem.name}' with XR UI Input Module; UI ray on {uiInteractors} interactor(s); objective scroll (recall: Y / F); " +
+                           $"EventSystem '{eventSystem.name}' with XR UI Input Module; UI ray on {uiInteractors} interactor(s); task scroll behind the right shoulder " +
+                           $"(layer '{k_ScrollLayer}' = {scrollMask}) + 3 s notification; " +
                            $"{wired} event links; artifact grabbable: {artifact != null}; {amulets} amulets with glow + hieroglyph; " +
                            $"fonts: {s_TitleFont.name} / {s_BodyFont.name} / {s_ItalicFont.name} / {(s_GlyphFont != null ? s_GlyphFont.name : "no hieroglyph font")}; " +
                            $"languages: English, Polski (current: {Localization.Current}).");
@@ -206,7 +234,7 @@ namespace Legacies.EditorSetup
         {
             foreach (var go in EditorSceneManager.GetActiveScene().GetRootGameObjects())
                 if (go.name == k_RootName) Object.DestroyImmediate(go);
-            foreach (var t in origin.GetComponentsInChildren<Transform>(true).Where(t => t != null && t.name == k_OldWristName).ToArray())
+            foreach (var t in origin.GetComponentsInChildren<Transform>(true).Where(t => t != null && (t.name == k_OldWristName || t.name == "ScrollHolster")).ToArray())
                 if (t != null) Object.DestroyImmediate(t.gameObject);
 
             if (puzzle != null)
@@ -425,36 +453,23 @@ namespace Legacies.EditorSetup
 
         static GameObject BuildObjectiveScroll(Transform hudRoot, Camera cam, ObjectiveHud hud)
         {
-            // 820 × 330 units at 0.0008 = 66 × 26 cm, ~1.25 m in front of the eyes, below eye level
-            var canvas = WorldCanvas("ObjectiveScroll", hudRoot, new Vector2(820, 330), 0.0008f, cam, false);
+            // Short notification: 820 × 220 units at 0.0008 = 66 × 18 cm, ~1.25 m in front of the eyes, below eye level
+            var canvas = WorldCanvas("ObjectiveScroll", hudRoot, new Vector2(820, 220), 0.0008f, cam, false);
             var ct = (RectTransform)canvas.transform;
             ct.position = k_StelePos + new Vector3(0, 1.5f, -0.3f);
             var follower = canvas.gameObject.AddComponent<GazeFollower>();
             follower.head = cam != null ? cam.transform : null;
 
-            var panel = NewRect("Panel", ct, Vector2.zero, new Vector2(820, 330));
-            var paper = Img("Papyrus", panel, s_PapyrusWide, Vector2.zero, new Vector2(820, 330), Color.white);
+            var panel = NewRect("Panel", ct, Vector2.zero, new Vector2(820, 220));
+            var paper = Img("Papyrus", panel, s_PapyrusWide, Vector2.zero, new Vector2(820, 220), Color.white);
             var ankhColor = new Color(InkFaded.r, InkFaded.g, InkFaded.b, 0.7f);
-            Img("Ankh_L", panel, s_Ankh, new Vector2(-352, 70), new Vector2(34, 51), ankhColor);
-            Img("Ankh_R", panel, s_Ankh, new Vector2(352, 70), new Vector2(34, 51), ankhColor);
-            var header = Label("Header", panel, "hud.header.new", s_TitleFont, null, 28, InkFaded, new Vector2(0, 112), new Vector2(620, 40), 6);
+            Img("Ankh_L", panel, s_Ankh, new Vector2(-352, 10), new Vector2(34, 51), ankhColor);
+            Img("Ankh_R", panel, s_Ankh, new Vector2(352, 10), new Vector2(34, 51), ankhColor);
+            var header = Label("Header", panel, "hud.header.new", s_TitleFont, null, 28, InkFaded, new Vector2(0, 62), new Vector2(620, 40), 6);
             Object.DestroyImmediate(header.GetComponent<LocalizedText>()); // driven by ObjectiveHud
-            var text = Label("Objective", panel, "obj.start", s_BodyFont, null, 38, Ink, new Vector2(0, 50), new Vector2(640, 92), 0);
+            var text = Label("Objective", panel, "obj.start", s_BodyFont, null, 38, Ink, new Vector2(0, 2), new Vector2(620, 90), 0);
             Object.DestroyImmediate(text.GetComponent<LocalizedText>());
-
-            // The four gods of the Covenant – progress on the altar
-            var slots = new Graphic[k_CovenantOrder.Length];
-            for (int i = 0; i < k_CovenantOrder.Length; i++)
-            {
-                float x = -180f + i * 120f;
-                if (s_GlyphFont != null)
-                    slots[i] = Label("Glyph_" + k_CovenantOrder[i], panel, char.ConvertFromUtf32(k_GodGlyph[k_CovenantOrder[i]]), s_GlyphFont, null, 58,
-                        hud.glyphDim, new Vector2(x, -38), new Vector2(110, 70), 0, false);
-                else
-                    slots[i] = Img("Glyph_" + k_CovenantOrder[i], panel, s_Seal, new Vector2(x, -38), new Vector2(56, 56), hud.glyphDim);
-                Label("Name_" + k_CovenantOrder[i], panel, k_GodKeys[i], s_TitleFont, null, 17, InkFaded, new Vector2(x, -86), new Vector2(118, 26), 2);
-            }
-            Label("Hint", panel, "hud.recall", s_ItalicFont, null, 23, new Color(InkFaded.r, InkFaded.g, InkFaded.b, 0.75f), new Vector2(0, -122), new Vector2(620, 30), 0);
+            Label("Hint", panel, "hud.hint.scroll", s_ItalicFont, null, 22, new Color(InkFaded.r, InkFaded.g, InkFaded.b, 0.75f), new Vector2(0, -68), new Vector2(660, 30), 0);
 
             hud.scrollGroup = canvas.GetComponent<CanvasGroup>();
             hud.scrollPanel = panel;
@@ -462,8 +477,171 @@ namespace Legacies.EditorSetup
             hud.scrollHeader = header;
             hud.scrollText = text;
             hud.scrollTint = paper;
-            hud.glyphSlots = slots;
             return canvas.gameObject;
+        }
+
+        // ------------------------------------------------------------------ HUD: the task scroll behind the shoulder
+
+        /// <summary>
+        /// Two wooden rollers with bronze caps + a papyrus sheet (world-space canvas 900 × 600 at 0.0004 = 36 × 24 cm inside a
+        /// RectMask2D). Lives in the ScrollHolster socket behind the right shoulder; TaskScroll unrolls it in the hand.
+        /// </summary>
+        static TaskScroll BuildTaskScroll(Transform hudRoot, XROrigin origin, Camera cam, ObjectiveHud hud, int scrollMask)
+        {
+            const float rodLen = 0.27f, rodDia = 0.03f, capDia = 0.044f;
+            var wood = WoodMaterial();
+            var bronze = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Art/Materials/M_Bronze_Aged.mat");
+
+            // ---- holster behind the right shoulder (follows the body, not the head)
+            var holsterGo = new GameObject("ScrollHolster");
+            holsterGo.transform.SetParent(origin.transform, false);
+            var follow = holsterGo.AddComponent<ShoulderHolster>();
+            follow.head = cam != null ? cam.transform : null;
+            if (cam != null) holsterGo.transform.position = cam.transform.position + follow.offset;
+            var zone = holsterGo.AddComponent<SphereCollider>();
+            zone.isTrigger = true;
+            zone.radius = 0.16f;
+            var socket = holsterGo.AddComponent<XRSocketInteractor>();
+            socket.interactionLayers = scrollMask;      // only the scroll fits, never an amulet
+            socket.showInteractableHoverMeshes = false;
+            socket.recycleDelayTime = 0.5f;
+
+            // ---- the scroll
+            var root = new GameObject("TaskScroll");
+            root.transform.SetParent(hudRoot, false);
+            root.transform.SetPositionAndRotation(holsterGo.transform.position, holsterGo.transform.rotation);
+            var rb = root.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+            rb.interpolation = RigidbodyInterpolation.None;
+            var box = root.AddComponent<BoxCollider>();
+            box.center = Vector3.zero;
+            box.size = new Vector3(0.22f, 0.30f, 0.22f);
+
+            var attach = new GameObject("Attach").transform;  // the hand closes on the lower half of the held roller
+            attach.SetParent(root.transform, false);
+            attach.localPosition = new Vector3(0f, -0.06f, 0f);
+
+            Transform Roller(string name)
+            {
+                var r = new GameObject(name).transform;
+                r.SetParent(root.transform, false);
+                Prop(PrimitiveType.Cylinder, "Rod", r, Vector3.zero, new Vector3(rodDia, rodLen / 2f, rodDia), wood, false);
+                Prop(PrimitiveType.Cylinder, "Cap_Top", r, new Vector3(0, rodLen / 2f + 0.008f, 0), new Vector3(capDia, 0.008f, capDia), bronze, false);
+                Prop(PrimitiveType.Cylinder, "Cap_Bottom", r, new Vector3(0, -rodLen / 2f - 0.008f, 0), new Vector3(capDia, 0.008f, capDia), bronze, false);
+                Prop(PrimitiveType.Sphere, "Knob_Top", r, new Vector3(0, rodLen / 2f + 0.024f, 0), Vector3.one * 0.022f, bronze, false);
+                Prop(PrimitiveType.Sphere, "Knob_Bottom", r, new Vector3(0, -rodLen / 2f - 0.024f, 0), Vector3.one * 0.022f, bronze, false);
+                foreach (var mr in r.GetComponentsInChildren<MeshRenderer>()) mr.shadowCastingMode = ShadowCastingMode.Off;
+                return r;
+            }
+            var held = Roller("Roller_Held");
+            var free = Roller("Roller_Free");
+            free.localPosition = new Vector3(0.032f, 0f, 0f);
+            var freeGrip = free.gameObject.AddComponent<BoxCollider>();   // the second hand takes the free roller
+            freeGrip.size = new Vector3(0.06f, rodLen, 0.06f);
+
+            // ---- the sheet
+            var canvas = WorldCanvas("Sheet", root.transform, new Vector2(900, 600), 0.0004f, cam, false);
+            var ct = (RectTransform)canvas.transform;
+            ct.localPosition = new Vector3(0.016f, 0f, 0.002f);
+            var window = NewRect("Window", ct, Vector2.zero, new Vector2(900, 600));
+            var mask = window.gameObject.AddComponent<RectMask2D>();
+            mask.softness = new Vector2Int(24, 0);
+            var content = NewRect("Content", window, Vector2.zero, new Vector2(900, 600));
+            Img("Papyrus", content, s_Sheet, Vector2.zero, new Vector2(900, 600), Color.white);
+            Label("Title", content, "hud.scroll.title", s_TitleFont, null, 40, InkFaded, new Vector2(0, 222), new Vector2(760, 56), 10);
+            var objective = Label("Objective", content, "obj.start", s_BodyFont, null, 50, Ink, new Vector2(0, 118), new Vector2(760, 140), 0);
+            Object.DestroyImmediate(objective.GetComponent<LocalizedText>()); // driven by ObjectiveHud
+            Img("Divider", content, s_Line, new Vector2(0, 30), new Vector2(620, 16), new Color(InkFaded.r, InkFaded.g, InkFaded.b, 0.55f));
+
+            var slots = new Graphic[k_CovenantOrder.Length];
+            for (int i = 0; i < k_CovenantOrder.Length; i++)
+            {
+                float x = -270f + i * 180f;
+                if (s_GlyphFont != null)
+                    slots[i] = Label("Glyph_" + k_CovenantOrder[i], content, char.ConvertFromUtf32(k_GodGlyph[k_CovenantOrder[i]]), s_GlyphFont, null, 118,
+                        hud.glyphDim, new Vector2(x, -70), new Vector2(170, 130), 0, false);
+                else
+                    slots[i] = Img("Glyph_" + k_CovenantOrder[i], content, s_Seal, new Vector2(x, -70), new Vector2(100, 100), hud.glyphDim);
+                Label("Name_" + k_CovenantOrder[i], content, k_GodKeys[i], s_TitleFont, null, 28, InkFaded, new Vector2(x, -160), new Vector2(178, 40), 3);
+            }
+            var progress = Label("Progress", content, "", s_ItalicFont, null, 32, InkFaded, new Vector2(0, -222), new Vector2(760, 44), 0, false);
+            progress.text = Localization.Format("hud.scroll.progress", 0);
+            var group = canvas.GetComponent<CanvasGroup>();
+
+            // ---- interaction
+            var grab = root.AddComponent<XRGrabInteractable>();
+            grab.interactionLayers = scrollMask;          // altar sockets (Default) can never take it from the hand
+            grab.selectMode = InteractableSelectMode.Multiple; // second hand stretches the sheet
+            grab.movementType = XRBaseInteractable.MovementType.Instantaneous;
+            grab.throwOnDetach = false;
+            grab.useDynamicAttach = false;
+            grab.attachTransform = attach;
+            var transformer = root.AddComponent<XRGeneralGrabTransformer>();
+            transformer.allowTwoHandedRotation = XRGeneralGrabTransformer.TwoHandedRotationMode.FirstHandOnly;
+
+            var scroll = root.AddComponent<TaskScroll>();
+            scroll.holster = socket;
+            scroll.heldRoller = held;
+            scroll.freeRoller = free;
+            scroll.sheetCanvas = ct;
+            scroll.sheetWindow = window;
+            scroll.sheetContent = content;
+            scroll.sheetGroup = group;
+            scroll.grabCollider = box;
+            scroll.head = cam != null ? cam.transform : null;
+            scroll.sheetWidth = 900f * 0.0004f;
+
+            socket.startingSelectedInteractable = grab;
+
+            hud.taskScroll = scroll;
+            hud.sheetText = objective;
+            hud.sheetProgress = progress;
+            hud.glyphSlots = slots;
+
+            EditorUtility.SetDirty(socket);
+            EditorUtility.SetDirty(grab);
+            return scroll;
+        }
+
+        /// <summary>Names an XRI interaction layer (like XRProjectConfigurator does for "Teleport") and returns its mask.</summary>
+        static int EnsureInteractionLayer(int index, string name)
+        {
+            try
+            {
+                var type = XRProjectConfigurator.FindType("UnityEngine.XR.Interaction.Toolkit.InteractionLayerSettings");
+                var instance = type?.GetProperty("Instance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null);
+                if (instance != null)
+                {
+                    const BindingFlags f = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                    var current = type.GetMethod("GetLayerNameAt", f)?.Invoke(instance, new object[] { index }) as string;
+                    if (!string.Equals(current, name, StringComparison.Ordinal))
+                    {
+                        type.GetMethod("SetLayerNameAt", f)?.Invoke(instance, new object[] { index, name });
+                        if (instance is Object o) EditorUtility.SetDirty(o);
+                        AssetDatabase.SaveAssets();
+                        SetupState.Log($"Interaction Layer {index} set to '{name}' (was '{current}').");
+                    }
+                }
+            }
+            catch (Exception e) { SetupState.Log($"Could not name interaction layer {index}: {e.Message}", true); }
+            int mask = InteractionLayerMask.GetMask(name);
+            return mask != 0 ? mask : 1 << index;
+        }
+
+        static Material WoodMaterial()
+        {
+            const string path = "Assets/_Project/Art/Materials/M_Scroll_Wood.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat != null) return mat;
+            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            mat = new Material(shader) { name = "M_Scroll_Wood" };
+            var c = new Color(0.30f, 0.18f, 0.09f);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.3f);
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
         }
 
         // ------------------------------------------------------------------ amulets
@@ -563,6 +741,7 @@ namespace Legacies.EditorSetup
             s_ButtonSlab = SpriteAt("T_UI_ButtonSlab", new Vector4(16, 16, 16, 16));
             s_ButtonFrame = SpriteAt("T_UI_ButtonFrame", new Vector4(34, 26, 34, 26));
             s_PapyrusWide = SpriteAt("T_UI_PapyrusWide", Vector4.zero);
+            s_Sheet = SpriteAt("T_UI_ScrollSheet", Vector4.zero);
             s_Seal = SpriteAt("T_UI_Seal", Vector4.zero);
             s_Ankh = SpriteAt("T_UI_Ankh", Vector4.zero);
             s_Line = SpriteAt("T_UI_GlowLine", Vector4.zero);
@@ -574,7 +753,10 @@ namespace Legacies.EditorSetup
             s_TitleFont = EnsureFontAsset("Cinzel-SemiBold.ttf", "Cinzel SemiBold SDF", k_LatinChars, null, 56) ?? fallback;
             s_BodyFont = EnsureFontAsset("CormorantGaramond-Medium.ttf", "Cormorant Garamond Medium SDF", k_LatinChars, null, 56) ?? fallback;
             s_ItalicFont = EnsureFontAsset("CormorantGaramond-MediumItalic.ttf", "Cormorant Garamond Medium Italic SDF", k_LatinChars, null, 56) ?? s_BodyFont;
-            s_GlyphFont = EnsureFontAsset("NotoSansEgyptianHieroglyphs-Subset.ttf", "Egyptian Hieroglyphs SDF", null, k_GlyphFontChars, 64);
+            foreach (var path in k_Obsolete)
+                if (AssetDatabase.LoadMainAssetAtPath(path) != null && AssetDatabase.DeleteAsset(path))
+                    SetupState.Log("Removed obsolete " + path);
+            s_GlyphFont = EnsureFontAsset("LegaciesHieroglyphs-PUA.ttf", "Legacies Hieroglyphs SDF", null, k_GlyphFontChars, 64);
             if (s_TitleFont == null) throw new Exception("No TextMesh Pro font found – import TMP Essential Resources (Window → TextMeshPro).");
             s_Materials.Clear();
         }
@@ -587,7 +769,14 @@ namespace Legacies.EditorSetup
         {
             string assetPath = $"{k_FontFolder}/{assetName}.asset";
             var existing = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(assetPath);
-            if (existing != null) return existing;
+            if (existing != null)
+            {
+                bool complete = (string.IsNullOrEmpty(chars) || existing.HasCharacters(chars)) &&
+                                (codepoints == null || codepoints.All(cp => existing.HasCharacter((int)cp)));
+                if (complete) return existing;
+                SetupState.Log($"Font asset {assetPath} lacks characters – recreating it.", true);
+                AssetDatabase.DeleteAsset(assetPath);
+            }
 
             string ttfPath = $"{k_FontFolder}/{ttf}";
             if (!File.Exists(ttfPath)) { SetupState.Log($"Font file missing: {ttfPath}", true); return null; }

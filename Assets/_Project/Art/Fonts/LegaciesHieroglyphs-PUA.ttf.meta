@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: aaf4a9d8944ef10458c8827033adfb37
+guid: 72aabd2fa8a55e641a4c8ef1b0ba39fb
 TrueTypeFontImporter:
   externalObjects: {}
   serializedVersion: 4
@@ -9,7 +9,7 @@ TrueTypeFontImporter:
   characterPadding: 1
   includeFontData: 1
   fontNames:
-  - Noto Sans Egyptian Hieroglyphs
+  - Legacies Hieroglyphs
   fallbackFontReferences: []
   customCharacters: 
   fontRenderingMode: 0

@@ -26,7 +26,8 @@ namespace Legacies.EditorSetup
     ///  M. Sprint 5: the game starts in the menu (walking locked, HUD hidden), the menu is a world-space canvas with a
     ///     Tracked Device Graphic Raycaster facing the player, the XR UI Input Module and the hand rays are set up;
     ///     "Begin the Rite" is pressed → candles gutter out, the stele sinks → player unlocked, objective scroll shown,
-    ///     the scroll switches live to Polish, Y / F recalls the task; amulets: 4 gods glow, the Pharaoh's seal doesn't,
+    ///     the notification switches live to Polish; the task scroll waits rolled up behind the right shoulder, a hand
+    ///     takes it from the holster, F presents it unrolled and puts it back; amulets: 4 gods glow, the seal doesn't,
     ///  0. Sprint 3-4: eye height of the XR camera; keyboard locomotion (W held for 0.6 s) moves the body
     ///     and drives the tunneling vignette,
     ///  1. player is moved to the altar,
@@ -48,6 +49,7 @@ namespace Legacies.EditorSetup
         static readonly Vector3 k_VaultTeleportTarget = new Vector3(0f, 0f, 18.6f);
 
         static int s_Step;
+        static double s_Ready;
         static Language s_Language = Language.English;
         static Vector3 s_KeyboardStart;
 
@@ -125,32 +127,93 @@ namespace Legacies.EditorSetup
 
                     case 1 when t > 1.5 && (GameStateManager.Instance == null || GameStateManager.Instance.State != GameState.MainMenu || t > 12.0):
                     {
-                        s_Step = 2;
-                        s_M = t + 0.3;
+                        s_Step = 11;
+                        s_Ready = t;
                         log($"#INFO SELFTEST menu phase took {t - 0.4:0.0} s (text fade, candles guttering, stele sinking)");
                         var gsm = GameStateManager.Instance;
                         var menu = Object.FindFirstObjectByType<MainMenuController>(FindObjectsInactive.Include);
                         var keyboard = Object.FindFirstObjectByType<KeyboardMoveProvider>();
-                        var hud = Object.FindFirstObjectByType<ObjectiveHud>();
                         bool playing = gsm != null && gsm.State == GameState.Playing && !gsm.MovementLocked;
                         bool steleGone = menu != null && !menu.gameObject.activeInHierarchy;
                         bool unlocked = keyboard != null && keyboard.leftHandMoveInput.bypass == null;
                         log($"#INFO SELFTEST {(playing && steleGone && unlocked ? "✔" : "✖")} rite begun: state {gsm?.State}, stele sunk and removed, walking unlocked");
-                        bool scroll = hud != null && hud.ScrollVisible && hud.CurrentObjectiveKey == ObjectiveHud.ObjStart &&
-                                      hud.scrollText != null && hud.scrollText.text == Localization.Get(ObjectiveHud.ObjStart, Language.English);
-                        log($"#INFO SELFTEST {(scroll ? "✔" : "✖")} objective scroll shows the first objective: \"{hud?.scrollText?.text}\"");
+                        break;
+                    }
 
-                        // Polish: the visible scroll switches live
+                    // ---------------------------------------------------------- Sprint 5: notification + task scroll
+                    case 11 when t > s_Ready + 0.8:
+                    {
+                        s_Step = 12;
+                        var hud = Object.FindFirstObjectByType<ObjectiveHud>();
+                        bool toast = hud != null && hud.ScrollVisible && hud.CurrentObjectiveKey == ObjectiveHud.ObjStart &&
+                                     hud.scrollText != null && hud.scrollText.text == Localization.Get(ObjectiveHud.ObjStart, Language.English);
+                        log($"#INFO SELFTEST {(toast ? "✔" : "✖")} notification shows the first objective: \"{hud?.scrollText?.text}\" (hold {hud?.holdTime:0} s)");
+
+                        // Polish: the visible notification and the scroll sheet switch live
                         Localization.Current = Language.Polish;
                         string pl = hud != null && hud.scrollText != null ? hud.scrollText.text : "";
-                        bool polish = pl == Localization.Get(ObjectiveHud.ObjStart, Language.Polish) && pl.Contains("amulety");
-                        log($"#INFO SELFTEST {(polish ? "✔" : "✖")} language → Polski: \"{pl}\"");
+                        bool polish = pl == Localization.Get(ObjectiveHud.ObjStart, Language.Polish) && pl.Contains("amulety") &&
+                                      hud.sheetText != null && hud.sheetText.text == pl;
+                        log($"#INFO SELFTEST {(polish ? "✔" : "✖")} language → Polski (notification + scroll sheet): \"{pl}\"");
                         Localization.Current = Language.English;
 
-                        // Recall (Y / F): the task can be shown again at any time
-                        if (hud != null) hud.Recall();
-                        bool recall = hud != null && hud.CurrentHeaderKey == "hud.header.current" && hud.ScrollVisible;
-                        log($"#INFO SELFTEST {(recall ? "✔" : "✖")} recall (Y / F) shows the current task: \"{hud?.scrollHeader?.text}\"");
+                        var scroll = hud != null ? hud.taskScroll : null;
+                        if (scroll == null) { log("#INFO SELFTEST ✖ task scroll not found"); s_Step = 14; break; }
+                        var cam = Camera.main;
+                        var local = cam != null ? Quaternion.Inverse(Quaternion.Euler(0f, cam.transform.eulerAngles.y, 0f)) * (scroll.holster.transform.position - cam.transform.position) : Vector3.zero;
+                        log($"#INFO SELFTEST {(scroll.InHolster && scroll.Openness < 0.05f && local.x > 0.05f && local.z < -0.05f ? "✔" : "✖")} task scroll rolled up behind the right shoulder " +
+                            $"(in holster {scroll.InHolster}, offset from the head x {local.x:0.00} / y {local.y:0.00} / z {local.z:0.00} m)");
+
+                        // A hand takes it: the holster lets go, the scroll belongs to the hand
+                        var grab = scroll.GetComponent<XRGrabInteractable>();
+                        var left = Object.FindObjectsByType<NearFarInteractor>(FindObjectsSortMode.None).FirstOrDefault(n => n.handedness == InteractorHandedness.Left);
+                        bool layerOk = left != null && (left.interactionLayers & grab.interactionLayers) != 0 && (scroll.holster.interactionLayers & grab.interactionLayers) != 0;
+                        bool altarRefuses = Object.FindObjectsByType<AmuletSocket>(FindObjectsSortMode.None).All(a => (a.Socket.interactionLayers & grab.interactionLayers) == 0);
+                        if (left != null)
+                        {
+                            grab.interactionManager.SelectEnter((IXRSelectInteractor)left, (IXRSelectInteractable)grab);
+                            bool taken = scroll.IsHeld && !scroll.InHolster;
+                            grab.interactionManager.SelectExit((IXRSelectInteractor)left, (IXRSelectInteractable)grab);
+                            log($"#INFO SELFTEST {(taken && layerOk && altarRefuses ? "✔" : "✖")} left hand takes the scroll from the holster (taken {taken}; " +
+                                $"layer '{InteractionLayerMask.LayerToName(30)}' shared by hands + holster {layerOk}, altar sockets can't take it {altarRefuses})");
+                        }
+
+                        // Y / F: present the unrolled scroll in front of the eyes
+                        hud.Recall();
+                        log("#INFO SELFTEST step S: 'F' – the task scroll is presented");
+                        break;
+                    }
+
+                    case 12 when t > s_Ready + 2.0:
+                    {
+                        s_Step = 13;
+                        var hud = Object.FindFirstObjectByType<ObjectiveHud>();
+                        var scroll = hud.taskScroll;
+                        var cam = Camera.main;
+                        float dist = cam != null ? Vector3.Distance(cam.transform.position, scroll.sheetCanvas.position) : -1f;
+                        bool open = scroll.IsPresenting && scroll.Openness > 0.95f && hud.sheetText.text == Localization.Get(ObjectiveHud.ObjStart, Language.English) &&
+                                    hud.sheetProgress != null && hud.sheetProgress.text.Contains("0 / 4");
+                        log($"#INFO SELFTEST {(open ? "✔" : "✖")} scroll unrolled in front of the player ({scroll.Openness:P0}, {dist:0.00} m): \"{hud.sheetText.text}\" · \"{hud.sheetProgress?.text}\"");
+                        var glyph = hud.glyphSlots.FirstOrDefault() as TMPro.TMP_Text;
+                        bool glyphOk = glyph != null && glyph.font != null && glyph.font.HasCharacter(glyph.text[0]);
+                        log($"#INFO SELFTEST {(glyphOk ? "✔" : "✖")} Covenant hieroglyphs render on the sheet (font {glyph?.font?.name})");
+                        hud.Recall(); // F again: roll up and back over the shoulder
+                        break;
+                    }
+
+                    case 13 when t > s_Ready + 3.4:
+                    {
+                        s_Step = 2;
+                        s_M = t + 0.2;
+                        var scroll = Object.FindFirstObjectByType<ObjectiveHud>()?.taskScroll;
+                        log($"#INFO SELFTEST {(scroll != null && scroll.InHolster && scroll.Openness < 0.05f ? "✔" : "✖")} 'F' again – scroll rolled up and back behind the shoulder");
+                        break;
+                    }
+
+                    case 14:
+                    {
+                        s_Step = 2;
+                        s_M = t + 0.2;
                         break;
                     }
 
@@ -182,7 +245,9 @@ namespace Legacies.EditorSetup
                         int godGlow = glows.Count(g => g.idleGlow && g.GetComponent<Amulet>().symbol != GodSymbol.PharaohSeal);
                         int sealGlow = glows.Count(g => g.idleGlow && g.GetComponent<Amulet>().symbol == GodSymbol.PharaohSeal);
                         int glyphs = Object.FindObjectsByType<Amulet>(FindObjectsSortMode.None).Count(a => a.transform.Find("Glyph") != null);
-                        log($"#INFO SELFTEST {(glows.Length == 5 && godGlow == 4 && sealGlow == 0 && glyphs == 5 ? "✔" : "✖")} amulets: {godGlow} gods glow, Pharaoh's seal {(sealGlow == 0 ? "does not" : "DOES")}, {glyphs} hieroglyphs inlaid");
+                        var glyphTexts = Object.FindObjectsByType<Amulet>(FindObjectsSortMode.None).Select(a => a.transform.Find("Glyph")?.GetComponent<TMPro.TMP_Text>()).Where(x => x != null).ToArray();
+                        int rendered = glyphTexts.Count(x => x.font != null && x.text.Length > 0 && x.font.HasCharacter(x.text[0]));
+                        log($"#INFO SELFTEST {(glows.Length == 5 && godGlow == 4 && sealGlow == 0 && glyphs == 5 && rendered == 5 ? "✔" : "✖")} amulets: {godGlow} gods glow, Pharaoh's seal {(sealGlow == 0 ? "does not" : "DOES")}, {glyphs} hieroglyphs inlaid ({rendered} found in the font)");
 
                         var keyboard = Object.FindFirstObjectByType<KeyboardMoveProvider>();
                         if (keyboard == null) { log("#INFO SELFTEST ✖ KeyboardMoveProvider not found"); break; }

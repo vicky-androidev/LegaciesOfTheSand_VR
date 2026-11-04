@@ -91,7 +91,9 @@ namespace Legacies.Interface
             { "hud.header.door", ("THE DOOR YIELDS", "DRZWI USTĘPUJĄ") },
             { "hud.header.covenant", ("THE COVENANT", "PRZYMIERZE") },
             { "hud.header.current", ("CURRENT TASK", "BIEŻĄCE ZADANIE") },
-            { "hud.recall", ("Y  or  F  —  recall the task", "Y  lub  F  —  przypomnij zadanie") },
+            { "hud.hint.scroll", ("Your scroll rests behind your right shoulder  ·  Y / F", "Zwój spoczywa za twoim prawym ramieniem  ·  Y / F") },
+            { "hud.scroll.title", ("THE TASK", "ZADANIE") },
+            { "hud.scroll.progress", ("Amulets laid on the altar:  {0} / 4", "Amulety złożone na ołtarzu:  {0} / 4") },
 
             // Objectives
             { "obj.start", ("Find the four amulets of the old Covenant hidden in the hall.",

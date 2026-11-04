@@ -8,13 +8,13 @@ using UnityEngine.UI;
 namespace Legacies.Interface
 {
     /// <summary>
-    /// Sprint 5 – HUD informing the player about the state of the game: the objective scroll.
-    /// A small papyrus floats ~1.25 m in front of the player, below eye level (<see cref="GazeFollower"/>), unrolls
-    /// whenever the objective changes and fades out after a few seconds – nothing stays in the field of view.
-    /// It shows the objective and the four Covenant hieroglyphs (Anubis, Sekhmet, Set, Sobek) that light up blue for
-    /// every amulet laid correctly on the altar; it turns blood-red when the altar rejects a false seal.
-    /// The player can call it back at any time: Y / menu button on the left controller or F on the keyboard,
-    /// and it reminds by itself after <see cref="remindAfter"/> seconds without progress.
+    /// Sprint 5 – HUD informing the player about the state of the game, in two diegetic parts:
+    ///  • Task scroll (<see cref="TaskScroll"/>) behind the right shoulder: taken with the hand and unrolled, it shows
+    ///    the current objective and the four Covenant hieroglyphs (Anubis, Sekhmet, Set, Sobek) that light up blue for
+    ///    every amulet laid correctly on the altar. Y / menu on the left controller or F on the keyboard presents it.
+    ///  • Notification: a short papyrus that floats ~1.25 m in front of the player, below eye level
+    ///    (<see cref="GazeFollower"/>), only when the objective changes (3 s), blood-red when the altar rejects a false
+    ///    seal; it also reminds by itself after <see cref="remindAfter"/> seconds without progress.
     /// The public On… methods are wired (persistent UnityEvents) to GameStateManager, PuzzleController and the artifact.
     /// Put on the HUD root.
     /// </summary>
@@ -40,15 +40,18 @@ namespace Legacies.Interface
         public Color headerNormal = new Color(0.36f, 0.20f, 0.06f, 1f);
         public Color headerDanger = new Color(0.55f, 0.07f, 0.05f, 1f);
 
-        [Header("Covenant glyphs (progress)")]
-        [Tooltip("Anubis, Sekhmet, Set, Sobek – left to right, like the sockets on the altar.")]
+        [Header("Task scroll (taken from behind the shoulder)")]
+        public TaskScroll taskScroll;
+        public TMP_Text sheetText;
+        public TMP_Text sheetProgress;
+        [Tooltip("Covenant hieroglyphs on the sheet: Anubis, Sekhmet, Set, Sobek – left to right, like the sockets on the altar.")]
         public Graphic[] glyphSlots = new Graphic[4];
         public Color glyphDim = new Color(0.30f, 0.20f, 0.10f, 0.45f);
         public Color glyphLit = new Color(0.20f, 0.45f, 1.00f, 1f);
 
         [Header("Timing")]
         [Min(0.05f)] public float fadeTime = 0.4f;
-        [Min(0.5f)] public float holdTime = 5f;
+        [Min(0.5f)] public float holdTime = 3f;
         [Tooltip("Show the current task again after this many seconds without a new objective (0 = never).")]
         [Min(0f)] public float remindAfter = 120f;
         public AudioSource scrollAudio;
@@ -106,7 +109,7 @@ namespace Legacies.Interface
         void Update()
         {
             if (remindAfter <= 0f || string.IsNullOrEmpty(CurrentObjectiveKey) || !InGame()) return;
-            if (!ScrollVisible && Time.time - m_LastShown > remindAfter) Recall();
+            if (!ScrollVisible && Time.time - m_LastShown > remindAfter && (taskScroll == null || taskScroll.InHolster)) Remind();
         }
 
         // ------------------------------------------------------------ wired in the scene
@@ -141,8 +144,16 @@ namespace Legacies.Interface
         /// Artifact XRGrabInteractable.firstSelectEntered
         public void OnArtifactTaken() => Show("hud.header.covenant", ObjDone, false);
 
-        /// Y / menu button on the left controller, F on the keyboard, or the reminder timer.
+        /// Y / menu button on the left controller or F on the keyboard: present the task scroll (or the notification).
         public void Recall()
+        {
+            if (string.IsNullOrEmpty(CurrentObjectiveKey) || !InGame()) return;
+            if (taskScroll != null) taskScroll.TogglePresent();
+            else Remind();
+        }
+
+        /// The notification with the current task (reminder timer, or no task scroll in the scene).
+        public void Remind()
         {
             if (string.IsNullOrEmpty(CurrentObjectiveKey) || !InGame()) return;
             Show("hud.header.current", CurrentObjectiveKey, false);
@@ -181,6 +192,8 @@ namespace Legacies.Interface
             }
             if (scrollText != null) scrollText.text = Localization.Get(CurrentObjectiveKey);
             if (scrollTint != null) scrollTint.color = m_Danger ? tintDanger : tintNormal;
+            if (sheetText != null) sheetText.text = Localization.Get(CurrentObjectiveKey);
+            if (sheetProgress != null) sheetProgress.text = Localization.Format("hud.scroll.progress", LitGlyphs);
         }
 
         IEnumerator ScrollRoutine()
@@ -215,6 +228,7 @@ namespace Legacies.Interface
             LitGlyphs = Mathf.Clamp(lit, 0, glyphSlots.Length);
             for (int i = 0; i < glyphSlots.Length; i++)
                 if (glyphSlots[i] != null) glyphSlots[i].color = i < LitGlyphs ? glyphLit : glyphDim;
+            if (sheetProgress != null) sheetProgress.text = Localization.Format("hud.scroll.progress", LitGlyphs);
         }
     }
 }

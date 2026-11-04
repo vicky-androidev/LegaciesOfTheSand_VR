@@ -1,10 +1,10 @@
 fileFormatVersion: 2
-guid: 71a7413edcc0d6f419c25e49b30b06da
+guid: c0f7b4dd5a0a05a4aace6a7c6bd516ff
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: -2116984837805888837
-    second: T_UI_Papyrus_0
+      213: -3119890737779125121
+    second: T_UI_ScrollSheet_0
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -128,13 +128,13 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: T_UI_Papyrus_0
+      name: T_UI_ScrollSheet_0
       rect:
         serializedVersion: 2
         x: 0
         y: 0
-        width: 512
-        height: 288
+        width: 768
+        height: 512
       alignment: 0
       pivot: {x: 0, y: 0}
       border: {x: 0, y: 0, z: 0, w: 0}
@@ -143,8 +143,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: bba21bb9185fe92e0800000000000000
-      internalID: -2116984837805888837
+      spriteID: f74d4a467ebe3b4d0800000000000000
+      internalID: -3119890737779125121
       vertices: []
       indices: 
       edges: []
