@@ -605,7 +605,7 @@ namespace Legacies.EditorSetup
         }
 
         /// <summary>Names an XRI interaction layer (like XRProjectConfigurator does for "Teleport") and returns its mask.</summary>
-        static int EnsureInteractionLayer(int index, string name)
+        internal static int EnsureInteractionLayer(int index, string name)
         {
             try
             {

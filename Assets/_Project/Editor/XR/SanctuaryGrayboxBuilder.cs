@@ -145,6 +145,9 @@ namespace Legacies.EditorSetup
             // Sprint 5: start menu on the Stele of the Covenant + HUD (world-space UI, controller ray)
             SanctuaryUI.Apply();
 
+            // Lore & hint scrolls (LoreScroll): replaces the priest-note placeholders
+            SanctuaryScrolls.Apply();
+
             XRProjectConfigurator.EnsureFolder(Path.GetDirectoryName(SetupState.ScenePath));
             if (!EditorSceneManager.SaveScene(scene, SetupState.ScenePath))
                 throw new Exception("Could not save " + SetupState.ScenePath);
@@ -386,11 +389,8 @@ namespace Legacies.EditorSetup
                 go.AddComponent<Amulet>().symbol = kv.Key;
             }
 
-            // --- Priest notes (placeholders – hints arrive with the world-space UI sprint)
-            var notes = Group("PriestNotes", root);
-            Cylinder("PriestNote_01", notes, new Vector3(-(HallHalfW - 0.3f), 0.875f, 4.3f), 0.05f, 0.3f, M.Papyrus, new Vector3(0, 20, 90));
-            Cylinder("PriestNote_02", notes, new Vector3(HallHalfW - 0.3f, 0.875f, 7.3f), 0.05f, 0.3f, M.Papyrus, new Vector3(0, -15, 90));
-            foreach (Transform t in notes) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+            // --- Priest notes: the hint scrolls are placed by SanctuaryScrolls.Apply() (Legacies → Lore → Build Lore Scrolls)
+            Group("PriestNotes", root);
 
             // --- Dart trap: 12 slits in the side walls around the altar
             var trapGo = Group("DartTrap", root);
