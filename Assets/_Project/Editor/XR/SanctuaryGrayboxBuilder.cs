@@ -32,6 +32,7 @@ namespace Legacies.EditorSetup
     ///       puzzle zone = north end: Altar of the Covenant (4 amulet sockets) + dart slits in the side walls
     ///   → Monolith door in the 1 m thick north wall (z 16 … 17), sinks into the floor when the puzzle is solved
     ///   → Vault (7.5 × 7.5 × 4.5 m, z 17 … 24.5) with the Rysunek Pośrednika on its pedestal.
+    /// Sprint 5: the start menu stands in the corridor (Stele of the Covenant, z -7.3), HUD on the wrist + objective scroll.
     ///
     /// Units are metres. Re-running regenerates the whole scene.
     /// </summary>
@@ -140,6 +141,9 @@ namespace Legacies.EditorSetup
             // Sprint 3 (baked lighting, probes, camera height) + Sprint 4 (locomotion & comfort)
             SanctuaryLighting.Apply();
             SanctuaryRig.Apply(Object.FindFirstObjectByType<Unity.XR.CoreUtils.XROrigin>(FindObjectsInactive.Include));
+
+            // Sprint 5: start menu on the Stele of the Covenant + HUD (world-space UI, controller ray)
+            SanctuaryUI.Apply();
 
             XRProjectConfigurator.EnsureFolder(Path.GetDirectoryName(SetupState.ScenePath));
             if (!EditorSceneManager.SaveScene(scene, SetupState.ScenePath))
