@@ -45,6 +45,12 @@ namespace Legacies.EditorSetup
         const float k_CanvasScale = 0.0005f;
         const int k_HintBorderPx = 96;
 
+        /// <summary>
+        /// Size factors (playtest 04.11: scrolls too small to hit). Rolls are 2× thicker; the sheet is 1.5× larger –
+        /// 2× would make the long sheets (~1 m) wider than the field of view at reading distance.
+        /// </summary>
+        const float k_Thick = 2f, k_Sheet = 1.5f;
+
         static readonly Color Ink = new Color(0.17f, 0.10f, 0.04f, 1f);
         static readonly Color InkFaded = new Color(0.36f, 0.20f, 0.06f, 1f);
 
@@ -61,14 +67,14 @@ namespace Legacies.EditorSetup
 
         static readonly Variant[] k_Variants =
         {
-            new Variant { Name = "Scroll_Paper_H_Small",  Texture = "T_Scroll_Papyrus_Fresh", Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Horizontal, Length = 0.26f, Breadth = 0.15f, WoundDiameter = 0.026f },
-            new Variant { Name = "Scroll_Paper_H_Medium", Texture = "T_Scroll_Papyrus_Aged",  Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Horizontal, Length = 0.38f, Breadth = 0.20f, WoundDiameter = 0.032f },
-            new Variant { Name = "Scroll_Paper_H_Large",  Texture = "T_Scroll_Papyrus_Burnt", Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Horizontal, Length = 0.50f, Breadth = 0.24f, WoundDiameter = 0.036f },
-            new Variant { Name = "Scroll_Paper_V_Small",  Texture = "T_Scroll_Linen",         Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Vertical,   Length = 0.24f, Breadth = 0.15f, WoundDiameter = 0.024f },
-            new Variant { Name = "Scroll_Paper_V_Medium", Texture = "T_Scroll_Papyrus_Aged",  Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Vertical,   Length = 0.34f, Breadth = 0.22f, WoundDiameter = 0.030f, Tint = new Color(0.86f, 0.80f, 0.72f) },
-            new Variant { Name = "Scroll_Paper_V_Long",   Texture = "T_Scroll_Papyrus_Fresh", Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Vertical,   Length = 0.48f, Breadth = 0.24f, WoundDiameter = 0.034f, Tint = new Color(0.95f, 0.92f, 0.86f) },
-            new Variant { Name = "Scroll_Hint_H",         Texture = "T_Scroll_Hint",          Kind = ScrollKind.Hint, Orientation = ScrollOrientation.Horizontal, Length = 0.36f, Breadth = 0.22f, WoundDiameter = 0.030f },
-            new Variant { Name = "Scroll_Hint_V",         Texture = "T_Scroll_Hint",          Kind = ScrollKind.Hint, Orientation = ScrollOrientation.Vertical,   Length = 0.36f, Breadth = 0.24f, WoundDiameter = 0.030f },
+            new Variant { Name = "Scroll_Paper_H_Small",  Texture = "T_Scroll_Papyrus_Fresh", Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Horizontal, Length = 0.26f * k_Sheet, Breadth = 0.15f * k_Sheet, WoundDiameter = 0.026f * k_Thick },
+            new Variant { Name = "Scroll_Paper_H_Medium", Texture = "T_Scroll_Papyrus_Aged",  Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Horizontal, Length = 0.38f * k_Sheet, Breadth = 0.20f * k_Sheet, WoundDiameter = 0.032f * k_Thick },
+            new Variant { Name = "Scroll_Paper_H_Large",  Texture = "T_Scroll_Papyrus_Burnt", Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Horizontal, Length = 0.50f * k_Sheet, Breadth = 0.24f * k_Sheet, WoundDiameter = 0.036f * k_Thick },
+            new Variant { Name = "Scroll_Paper_V_Small",  Texture = "T_Scroll_Linen",         Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Vertical,   Length = 0.24f * k_Sheet, Breadth = 0.15f * k_Sheet, WoundDiameter = 0.024f * k_Thick },
+            new Variant { Name = "Scroll_Paper_V_Medium", Texture = "T_Scroll_Papyrus_Aged",  Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Vertical,   Length = 0.34f * k_Sheet, Breadth = 0.22f * k_Sheet, WoundDiameter = 0.030f * k_Thick, Tint = new Color(0.86f, 0.80f, 0.72f) },
+            new Variant { Name = "Scroll_Paper_V_Long",   Texture = "T_Scroll_Papyrus_Fresh", Kind = ScrollKind.Lore, Orientation = ScrollOrientation.Vertical,   Length = 0.48f * k_Sheet, Breadth = 0.24f * k_Sheet, WoundDiameter = 0.034f * k_Thick, Tint = new Color(0.95f, 0.92f, 0.86f) },
+            new Variant { Name = "Scroll_Hint_H",         Texture = "T_Scroll_Hint",          Kind = ScrollKind.Hint, Orientation = ScrollOrientation.Horizontal, Length = 0.36f * k_Sheet, Breadth = 0.22f * k_Sheet, WoundDiameter = 0.030f * k_Thick },
+            new Variant { Name = "Scroll_Hint_V",         Texture = "T_Scroll_Hint",          Kind = ScrollKind.Hint, Orientation = ScrollOrientation.Vertical,   Length = 0.36f * k_Sheet, Breadth = 0.24f * k_Sheet, WoundDiameter = 0.030f * k_Thick },
         };
 
         // ------------------------------------------------------------------ placements
@@ -85,20 +91,20 @@ namespace Legacies.EditorSetup
         static readonly Spot[] k_Spots =
         {
             // --- hints (puzzle) – where the placeholder priest notes were + one on the altar dais
-            new Spot("hint_01", "Scroll_Hint_H", new Vector3(-4.70f, 0.85f, 4.30f), 80f),    // W front table, next to Sobek
-            new Spot("hint_02", "Scroll_Hint_V", new Vector3( 4.70f, 0.85f, 7.30f), -10f),   // E back table, next to Sekhmet
-            new Spot("hint_03", "Scroll_Hint_H", new Vector3(-2.36f, 0.15f, 12.62f), 8f),    // altar dais, left of the first pedestal
+            new Spot("hint_01", "Scroll_Hint_H", new Vector3(-4.70f, 0.85f, 4.30f), 88f),    // W front table, next to Sobek
+            new Spot("hint_02", "Scroll_Hint_V", new Vector3( 4.70f, 0.85f, 7.30f), -2f),   // E back table, next to Sekhmet
+            new Spot("hint_03", "Scroll_Hint_H", new Vector3(-2.42f, 0.15f, 12.85f), 8f),    // altar dais, left of the first pedestal
 
             // --- lore (atmosphere)
             new Spot("lore_01", "Scroll_Paper_H_Small",  new Vector3( 0.85f, 0f, -5.40f), 30f),    // corridor floor, past the stele
             new Spot("lore_02", "Scroll_Paper_V_Medium", new Vector3(-0.80f, 0f, -2.20f), 70f),    // corridor floor before the hall
             new Spot("lore_03", "Scroll_Paper_H_Large",  new Vector3( 2.05f, 0f,  0.50f), 120f),   // by the E entrance brazier (burnt)
-            new Spot("lore_04", "Scroll_Paper_V_Small",  new Vector3(-2.93f, 0.2f, 5.50f), 90f),   // plinth of the broken column W2
+            new Spot("lore_04", "Scroll_Paper_V_Small",  new Vector3(-2.90f, 0.2f, 5.50f), 90f),   // plinth of the broken column W2
             new Spot("lore_05", "Scroll_Paper_H_Medium", new Vector3(-4.70f, 0.85f, 7.32f), 85f),  // W back table, next to Anubis
-            new Spot("lore_06", "Scroll_Paper_V_Long",   new Vector3( 4.70f, 0.85f, 3.62f), 4f),   // E front table, next to Set
+            new Spot("lore_06", "Scroll_Paper_V_Long",   new Vector3( 4.70f, 0.85f, 3.70f), 4f),   // E front table, next to Set
             new Spot("lore_07", "Scroll_Paper_H_Small",  new Vector3(-3.90f, 0f,  9.90f), -40f),   // hall floor, west
             new Spot("lore_08", "Scroll_Paper_V_Medium", new Vector3( 2.85f, 0f,  9.30f), 20f),    // by the broken column E3
-            new Spot("lore_09", "Scroll_Paper_V_Small",  new Vector3( 0.42f, 0.5f, 23.24f), 0f),   // vault: base of the Osiris statue
+            new Spot("lore_09", "Scroll_Paper_V_Small",  new Vector3( 0.42f, 0.5f, 23.28f), 0f),   // vault: base of the Osiris statue
             new Spot("lore_10", "Scroll_Paper_H_Large",  new Vector3(-2.60f, 0f, 19.60f), 60f),    // vault floor, west
         };
 
@@ -149,8 +155,8 @@ namespace Legacies.EditorSetup
                 var parent = v.Kind == ScrollKind.Hint ? hintRoot : loreRoot;
                 var go = (GameObject)PrefabUtility.InstantiatePrefab(prefabs[v.Name], parent);
                 go.name = $"{v.Name}_{spot.Id}";
-                // Lies flat on the surface, resting on the thickest roll
-                go.transform.SetPositionAndRotation(spot.Surface + Vector3.up * (v.WoundDiameter * 0.5f + 0.002f),
+                // Lies flat on the surface, resting on the thickest roll (its collider is 8 mm fatter than the mesh)
+                go.transform.SetPositionAndRotation(spot.Surface + Vector3.up * (v.WoundDiameter * 0.5f + 0.010f),
                                                     Quaternion.Euler(90f, spot.Yaw, 0f));
                 var scroll = go.GetComponent<LoreScroll>();
                 scroll.scrollId = spot.Id;
@@ -162,7 +168,7 @@ namespace Legacies.EditorSetup
 
             // Hands (Near-Far) can take scrolls
             int hands = 0;
-            foreach (var nf in Object.FindObjectsByType<NearFarInteractor>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var nf in Object.FindObjectsByType<NearFarInteractor>(FindObjectsInactive.Include))
             {
                 nf.interactionLayers = nf.interactionLayers.value | mask;
                 EditorUtility.SetDirty(nf);
@@ -208,7 +214,7 @@ namespace Legacies.EditorSetup
         {
             bool vertical = v.Orientation == ScrollOrientation.Vertical;
             bool hint = v.Kind == ScrollKind.Hint;
-            float heldD = hint ? 0.018f : 0.016f;                          // the held roll stays thin
+            float heldD = (hint ? 0.018f : 0.016f) * k_Thick;              // the held roll stays thinner
             float gap = (heldD + v.WoundDiameter) * 0.5f + 0.001f;
             // Roll meshes: Unity's cylinder is along its local Y – lay it along X for vertical scrolls
             var rollRot = vertical ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity;
@@ -227,21 +233,21 @@ namespace Legacies.EditorSetup
                 if (hint)
                 {
                     // Wooden rod through the roll, bronze caps and knobs at both ends (like the task scroll)
-                    float rodLen = v.Breadth + 0.03f, end = v.Breadth / 2f + 0.012f;
+                    float rodLen = v.Breadth + 0.03f * k_Thick, end = v.Breadth / 2f + 0.012f * k_Thick;
                     Vector3 Along(float t) => vertical ? new Vector3(t, 0f, 0f) : new Vector3(0f, t, 0f);
-                    Prop(PrimitiveType.Cylinder, "Rod", r, Vector3.zero, rollRot, new Vector3(0.011f, rodLen / 2f, 0.011f), wood);
+                    Prop(PrimitiveType.Cylinder, "Rod", r, Vector3.zero, rollRot, new Vector3(0.011f * k_Thick, rodLen / 2f, 0.011f * k_Thick), wood);
                     foreach (var s in new[] { -1f, 1f })
                     {
-                        var cap = Prop(PrimitiveType.Cylinder, s > 0 ? "Cap_A" : "Cap_B", r, Along(s * end), rollRot, new Vector3(0.034f, 0.004f, 0.034f), bronze);
-                        var knob = Prop(PrimitiveType.Sphere, s > 0 ? "Knob_A" : "Knob_B", r, Along(s * (end + 0.012f)), Quaternion.identity, Vector3.one * 0.016f, bronze);
+                        var cap = Prop(PrimitiveType.Cylinder, s > 0 ? "Cap_A" : "Cap_B", r, Along(s * end), rollRot, new Vector3(0.034f * k_Thick, 0.004f * k_Thick, 0.034f * k_Thick), bronze);
+                        var knob = Prop(PrimitiveType.Sphere, s > 0 ? "Knob_A" : "Knob_B", r, Along(s * (end + 0.012f * k_Thick)), Quaternion.identity, Vector3.one * 0.016f * k_Thick, bronze);
                         hover.Add(cap.GetComponent<Renderer>());
                         hover.Add(knob.GetComponent<Renderer>());
                     }
                 }
                 var col = r.gameObject.AddComponent<CapsuleCollider>();
                 col.direction = rollAxis;
-                col.radius = Mathf.Max(woundD, 0.02f) * 0.5f;
-                col.height = v.Breadth + (hint ? 0.07f : 0.01f);
+                col.radius = woundD * 0.5f + 0.008f;
+                col.height = v.Breadth + (hint ? 0.07f * k_Thick : 0.01f);
                 return r;
             }
 
@@ -253,10 +259,10 @@ namespace Legacies.EditorSetup
             GameObject tie = null;
             if (hint)
             {
-                float across = gap + v.WoundDiameter + 0.004f, depth = v.WoundDiameter + 0.004f;
+                float across = gap + v.WoundDiameter + 0.006f, depth = v.WoundDiameter + 0.006f;
                 var center = vertical ? new Vector3(0f, -gap / 2f, 0f) : new Vector3(gap / 2f, 0f, 0f);
                 // after rollRot (Z 90°) the ring's local X runs along the stacking axis (parent Y) – same numbers either way
-                tie = Prop(PrimitiveType.Cylinder, "Cord", root.transform, center, rollRot, new Vector3(across, 0.004f, depth), cord);
+                tie = Prop(PrimitiveType.Cylinder, "Cord", root.transform, center, rollRot, new Vector3(across, 0.004f * k_Thick, depth), cord);
                 glow.Add(tie.GetComponent<Renderer>());
             }
 
@@ -339,6 +345,7 @@ namespace Legacies.EditorSetup
             scroll.woundClosedDiameter = v.WoundDiameter;
             scroll.woundOpenDiameter = Mathf.Max(heldD * 0.8f, 0.012f);
             scroll.hoverRenderers = hover.ToArray();
+            scroll.hoverIntensity = 0.9f;
             scroll.idleGlowRenderers = glow.ToArray();
             return root;
         }
@@ -372,7 +379,7 @@ namespace Legacies.EditorSetup
             return sprite;
         }
 
-        /// <summary>URP/Lit (or Standard) with the _EMISSION keyword on and black emission – LoreScroll drives it per renderer.</summary>
+        /// <summary>URP/Lit (or Standard) with the _EMISSION keyword kept on – LoreScroll drives the emission per renderer.</summary>
         static Material LitMaterial(string name, Texture2D tex, Color color, float smoothness, float metallic)
         {
             string path = $"{k_MatFolder}/{name}.mat";
@@ -389,9 +396,7 @@ namespace Legacies.EditorSetup
             m.SetTextureOffset(baseMap, new Vector2(0.2f, 0.2f));
             m.SetFloat(urp ? "_Smoothness" : "_Glossiness", smoothness);
             m.SetFloat("_Metallic", metallic);
-            m.EnableKeyword("_EMISSION");
-            m.SetColor("_EmissionColor", Color.black);
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+            SanctuaryInteraction.PrepareEmission(m);
             m.enableInstancing = true;
             EditorUtility.SetDirty(m);
             return m;

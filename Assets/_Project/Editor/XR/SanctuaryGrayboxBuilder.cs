@@ -147,6 +147,8 @@ namespace Legacies.EditorSetup
 
             // Lore & hint scrolls (LoreScroll): replaces the priest-note placeholders
             SanctuaryScrolls.Apply();
+            // Bigger amulets, wider hand rays, glow that survives URP material validation
+            SanctuaryInteraction.Apply();
 
             XRProjectConfigurator.EnsureFolder(Path.GetDirectoryName(SetupState.ScenePath));
             if (!EditorSceneManager.SaveScene(scene, SetupState.ScenePath))
@@ -355,10 +357,10 @@ namespace Legacies.EditorSetup
 
                 var socketGo = new GameObject("Socket");
                 socketGo.transform.SetParent(ped, false);
-                socketGo.transform.localPosition = new Vector3(0, 1.145f, 0);
+                socketGo.transform.localPosition = new Vector3(0, SanctuaryInteraction.SocketHeight, 0);
                 var trigger = socketGo.AddComponent<SphereCollider>();
                 trigger.isTrigger = true;
-                trigger.radius = 0.12f;
+                trigger.radius = SanctuaryInteraction.SocketRadius;
                 var xrSocket = socketGo.AddComponent<XRSocketInteractor>();
                 xrSocket.interactionLayers = InteractionLayerMask.GetMask("Default");
                 var s = socketGo.AddComponent<AmuletSocket>();
@@ -375,8 +377,8 @@ namespace Legacies.EditorSetup
                 var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 go.name = $"Amulet_{kv.Key}";
                 go.transform.SetParent(amulets, false);
-                go.transform.position = kv.Value + Vector3.up * 0.01f;
-                go.transform.localScale = new Vector3(0.11f, 0.01f, 0.11f);
+                go.transform.position = kv.Value + Vector3.up * SanctuaryInteraction.AmuletScale.y;
+                go.transform.localScale = SanctuaryInteraction.AmuletScale;
                 go.GetComponent<Renderer>().sharedMaterial = M.Amulets[kv.Key];
                 Object.DestroyImmediate(go.GetComponent<Collider>());
                 go.AddComponent<BoxCollider>(); // flat disc must not roll like the default capsule

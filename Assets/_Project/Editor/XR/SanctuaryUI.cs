@@ -656,21 +656,17 @@ namespace Legacies.EditorSetup
                 if (r == null) continue;
                 bool god = amulet.symbol != GodSymbol.PharaohSeal;
 
-                // Emission is driven per renderer by AmuletGlow → the material only needs the keyword, base black
-                var mat = r.sharedMaterial;
-                if (mat != null)
-                {
-                    mat.EnableKeyword("_EMISSION");
-                    mat.SetColor("_EmissionColor", Color.black);
-                    mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-                    EditorUtility.SetDirty(mat);
-                }
+                // Emission is driven per renderer by AmuletGlow → the material only needs to keep the _EMISSION keyword
+                // (black + EmissiveIsBlack made URP strip it: no glow at all, playtest 04.11)
+                SanctuaryInteraction.PrepareEmission(r.sharedMaterial);
 
                 var glow = amulet.GetComponent<AmuletGlow>();
                 if (glow == null) glow = amulet.gameObject.AddComponent<AmuletGlow>();
                 glow.target = r;
                 glow.idleGlow = god;
                 glow.glowColor = god ? Glow : new Color(1f, 0.78f, 0.35f, 1f);
+                glow.hoverColor = SanctuaryInteraction.AmuletHoverColor;
+                glow.hoverIntensity = SanctuaryInteraction.AmuletHoverIntensity;
                 EditorUtility.SetDirty(glow);
 
                 foreach (Transform child in amulet.transform.Cast<Transform>().ToArray())

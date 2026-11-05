@@ -75,7 +75,9 @@ namespace Legacies.Lore
         [Tooltip("Renderers that light up warmly when a hand points at the closed scroll.")]
         public Renderer[] hoverRenderers;
         public Color hoverColor = new Color(1.00f, 0.78f, 0.45f, 1f);
-        [Min(0f)] public float hoverIntensity = 0.22f;
+        [Min(0f)] public float hoverIntensity = 0.9f;
+        [Range(0f, 1f)] public float hoverHapticAmplitude = 0.15f;
+        [Min(0f)] public float hoverHapticDuration = 0.03f;
         [Tooltip("Renderers that breathe faintly while the scroll lies untouched (the blue cord of hint scrolls).")]
         public Renderer[] idleGlowRenderers;
         public Color idleGlowColor = new Color(0.30f, 0.55f, 1.00f, 1f);
@@ -115,13 +117,14 @@ namespace Legacies.Lore
 
             m_Grab.selectEntered.AddListener(OnSelectEntered);
             m_Grab.activated.AddListener(OnActivated);
+            m_Grab.hoverEntered.AddListener(OnHoverEntered);
             ApplyOpenness(0f);
         }
 
         void Start()
         {
             // The player's body must not bump into (or be blocked by) a scroll in their own hand
-            foreach (var cc in FindObjectsByType<CharacterController>(FindObjectsSortMode.None))
+            foreach (var cc in FindObjectsByType<CharacterController>(FindObjectsInactive.Exclude))
                 foreach (var c in GetComponentsInChildren<Collider>(true))
                     Physics.IgnoreCollision(cc, c, true);
         }
@@ -131,6 +134,7 @@ namespace Legacies.Lore
             if (m_Grab == null) return;
             m_Grab.selectEntered.RemoveListener(OnSelectEntered);
             m_Grab.activated.RemoveListener(OnActivated);
+            m_Grab.hoverEntered.RemoveListener(OnHoverEntered);
         }
 
         void Update()
@@ -190,6 +194,13 @@ namespace Legacies.Lore
             if (args.interactorObject is XRBaseInputInteractor input) input.SendHapticImpulse(hapticAmplitude, hapticDuration);
         }
 
+        void OnHoverEntered(HoverEnterEventArgs args)
+        {
+            // A short tick when the ray / hand finds a scroll lying in the world
+            if (IsHeld || !(args.interactorObject is XRBaseInputInteractor hand)) return;
+            hand.SendHapticImpulse(hoverHapticAmplitude, hoverHapticDuration);
+        }
+
         void OnActivated(ActivateEventArgs args)
         {
             if (HandCount() != 1) return; // with two hands the distance decides
@@ -244,11 +255,11 @@ namespace Legacies.Lore
         void UpdateHighlight()
         {
             bool held = IsHeld;
-            float hoverGoal = !held && m_Grab.isHovered ? hoverIntensity : 0f;
+            float hoverGoal = !held && IsHoveredByHand() ? hoverIntensity : 0f;
             float idleGoal = !held && Openness < 0.05f
                 ? idleGlowIntensity * (0.7f + 0.3f * Mathf.Sin(Time.time * breatheSpeed * Mathf.PI * 2f + m_Phase))
                 : 0f;
-            float k = Time.deltaTime * 4f;
+            float k = Time.deltaTime * 8f;
             float hover = Mathf.MoveTowards(m_Hover, hoverGoal, k);
             float idle = Mathf.MoveTowards(m_Idle, idleGoal, k);
             if (Mathf.Approximately(hover, m_Hover) && Mathf.Approximately(idle, m_Idle) && hover == 0f && idle == 0f) return;
@@ -266,6 +277,14 @@ namespace Legacies.Lore
             r.GetPropertyBlock(m_Block);
             m_Block.SetColor(k_Emission, c);
             r.SetPropertyBlock(m_Block);
+        }
+
+        bool IsHoveredByHand()
+        {
+            if (!m_Grab.isHovered) return false;
+            foreach (var i in m_Grab.interactorsHovering)
+                if (!(i is XRSocketInteractor)) return true;
+            return false;
         }
 
         int HandCount()
