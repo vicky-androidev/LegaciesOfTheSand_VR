@@ -85,6 +85,15 @@ namespace Legacies.Puzzle
             onReset?.Invoke();
         }
 
+        /// <summary>True when the amulet of <paramref name="god"/> lies in its own socket.</summary>
+        public bool IsGodPlaced(GodSymbol god)
+        {
+            if (sockets == null) return false;
+            foreach (var s in sockets)
+                if (s != null && s.expected == god && s.IsSatisfied) return true;
+            return false;
+        }
+
         [ContextMenu("Debug/Force Solve")] void DebugSolve() { if (!IsSolved) Solve(); }
         [ContextMenu("Debug/Force Mistake")] void DebugMistake() { if (!IsResetting) Mistake(); }
     }

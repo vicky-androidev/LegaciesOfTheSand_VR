@@ -3,6 +3,7 @@ using System.Linq;
 using Legacies.Core;
 using Legacies.Doors;
 using Legacies.Interface;
+using Legacies.Lore;
 using Legacies.Player;
 using Legacies.Puzzle;
 using Legacies.Traps;
@@ -284,6 +285,10 @@ namespace Legacies.EditorSetup
                         if (player == null) { log("#INFO SELFTEST ✖ PlayerTrapResponse not found on the XR Origin"); s_Step = 99; return; }
                         player.transform.SetPositionAndRotation(new Vector3(0f, 0f, 11.2f), Quaternion.identity);
                         log("#INFO SELFTEST step 1: player moved to the Altar of the Covenant (z = 11.2)");
+                        CheckRayReach(log);
+                        CheckGlowMaterials(log);
+                        var pull = Object.FindFirstObjectByType<KeyboardGrabDistance>();
+                        log($"#INFO SELFTEST {(pull != null && pull.Installed ? "✔" : "✖")} keyboard push / pull of a far-held object (= / −) installed on both hands");
                         break;
                     }
 
@@ -312,9 +317,18 @@ namespace Legacies.EditorSetup
                         bool hudMistake = hudM != null && hudM.CurrentObjectiveKey == ObjectiveHud.ObjMistake && hudM.LitGlyphs == 0;
                         log($"#INFO SELFTEST {(hudMistake ? "✔" : "✖")} HUD reacted to the mistake: \"{hudM?.CurrentObjective}\", glyphs lit {hudM?.LitGlyphs}");
 
-                        foreach (var s in Sockets())
+                        // Last socket first: its own glyph must light up, not the leftmost one (bug 09.11)
+                        var order = Sockets().Reverse().ToArray();
+                        if (order.Length > 0)
+                        {
+                            Place(order[0], Amulets().FirstOrDefault(a => a.symbol == order[0].expected));
+                            var hudG = Object.FindFirstObjectByType<ObjectiveHud>();
+                            bool own = hudG != null && hudG.LitGlyphs == 1 && hudG.IsGlyphLit(order[0].expected);
+                            log($"#INFO SELFTEST {(own ? "✔" : "✖")} first amulet laid = {order[0].expected}: HUD lights the {order[0].expected} glyph only (lit {hudG?.LitGlyphs})");
+                        }
+                        foreach (var s in order.Skip(1))
                             Place(s, Amulets().FirstOrDefault(a => a.symbol == s.expected));
-                        log("#INFO SELFTEST step 3: correct amulets placed (" + string.Join(", ", Sockets().Select(s => s.expected)) + ")");
+                        log("#INFO SELFTEST step 3: correct amulets placed, right to left (" + string.Join(", ", order.Select(s => s.expected)) + ")");
                         break;
                     }
 
@@ -358,6 +372,10 @@ namespace Legacies.EditorSetup
                         var artifact = Object.FindObjectsByType<XRGrabInteractable>(FindObjectsSortMode.None)
                             .FirstOrDefault(g => g.name == "Artifact_RysunekPosrednika");
                         if (hand == null || artifact == null) { log("#INFO SELFTEST ✖ right hand interactor or grabbable Rysunek Pośrednika not found"); break; }
+                        var hl = artifact.GetComponent<HoverHighlight>();
+                        var amat = artifact.GetComponent<Renderer>()?.sharedMaterial;
+                        bool hlOk = hl != null && hl.renderers != null && hl.renderers.Length > 0 && amat != null && amat.IsKeywordEnabled("_EMISSION");
+                        log($"#INFO SELFTEST {(hlOk ? "✔" : "✖")} Rysunek Pośrednika has a hover highlight on its emissive lines");
                         hand.interactionManager.SelectEnter((IXRSelectInteractor)hand, (IXRSelectInteractable)artifact);
                         log("#INFO SELFTEST step 5: the Rysunek Pośrednika is taken with the right hand");
                         break;
@@ -383,6 +401,46 @@ namespace Legacies.EditorSetup
                 log("#INFO SELFTEST ✖ exception: " + e.Message);
                 s_Step = 99;
             }
+        }
+
+        /// <summary>
+        /// Can a hand ray actually reach every grabbable? A physics ray from 1 m in front of and 0.6 m above each
+        /// amulet / scroll / the Rysunek must hit that object first (nothing in the way, a collider on it).
+        /// </summary>
+        static void CheckRayReach(Action<string> log)
+        {
+            Physics.SyncTransforms();
+            var targets = Object.FindObjectsByType<XRGrabInteractable>(FindObjectsInactive.Exclude)
+                .Where(g => g.GetComponent<Amulet>() != null || g.GetComponent<LoreScroll>() != null || g.name == "Artifact_RysunekPosrednika")
+                .ToArray();
+            var blocked = new System.Collections.Generic.List<string>();
+            foreach (var g in targets)
+            {
+                var cols = g.GetComponentsInChildren<Collider>().Where(c => c.enabled && !c.isTrigger).ToArray();
+                if (cols.Length == 0) { blocked.Add(g.name + " (no collider)"); continue; }
+                var b = cols[0].bounds;
+                foreach (var c in cols.Skip(1)) b.Encapsulate(c.bounds);
+                var target = b.center;
+                var side = new Vector3(-target.x, 0f, 0f);
+                var dir = side.sqrMagnitude > 0.25f ? side.normalized : Vector3.back;  // towards the hall axis / the entrance
+                var from = target + dir * 1.0f + Vector3.up * 0.6f;
+                bool hit = Physics.Raycast(from, (target - from).normalized, out var info, 3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                var who = hit ? info.collider.GetComponentInParent<XRGrabInteractable>() : null;
+                if (who != g) blocked.Add($"{g.name} (hit {(hit ? info.collider.name : "nothing")})");
+            }
+            log($"#INFO SELFTEST {(blocked.Count == 0 ? "✔" : "✖")} hand ray reaches {targets.Length - blocked.Count}/{targets.Length} grabbables" +
+                (blocked.Count > 0 ? ": blocked " + string.Join("; ", blocked) : ""));
+        }
+
+        /// <summary>MaterialPropertyBlock glows need the _EMISSION keyword on the material (URP strips it from black emission).</summary>
+        static void CheckGlowMaterials(Action<string> log)
+        {
+            var rs = Amulets().Select(a => a.GetComponent<Renderer>())
+                .Concat(Object.FindObjectsByType<LoreScroll>(FindObjectsInactive.Exclude).SelectMany(l => l.hoverRenderers ?? new Renderer[0]))
+                .Where(r => r != null && r.sharedMaterial != null).Select(r => r.sharedMaterial).Distinct().ToArray();
+            var off = rs.Where(m => !m.IsKeywordEnabled("_EMISSION")).Select(m => m.name).ToArray();
+            log($"#INFO SELFTEST {(off.Length == 0 ? "✔" : "✖")} glow materials keep _EMISSION ({rs.Length - off.Length}/{rs.Length})" +
+                (off.Length > 0 ? ": missing on " + string.Join(", ", off) : ""));
         }
 
         static AmuletSocket[] Sockets()

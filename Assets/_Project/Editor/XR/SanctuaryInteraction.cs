@@ -1,9 +1,12 @@
 using System.Linq;
+using Legacies.Core;
+using Legacies.Player;
 using Legacies.Puzzle;
 using Unity.XR.CoreUtils;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using Object = UnityEngine.Object;
 
@@ -17,6 +20,10 @@ namespace Legacies.EditorSetup
     ///    whenever URP validates it, and then the MaterialPropertyBlock glow (AmuletGlow, LoreScroll) draws nothing.
     ///    <see cref="PrepareEmission"/> keeps a near-black, non-zero emission so the keyword (and the shader variant in
     ///    builds) stays.
+    ///  • Rysunek Pośrednika: <see cref="HoverHighlight"/> – the engraved blue lines flare when a hand points at it
+    ///    (09.11: it had no hover feedback at all).
+    ///  • <see cref="KeyboardGrabDistance"/> on the XR Origin: = / − (Page Up / Page Down) push / pull an object held
+    ///    from a distance, like the thumbstick.
     /// Idempotent. Called by SanctuaryGrayboxBuilder after every rebuild; menu: Legacies → Interaction → Apply Grab Comfort.
     /// </summary>
     public static class SanctuaryInteraction
@@ -61,9 +68,13 @@ namespace Legacies.EditorSetup
                 sockets++;
             }
 
+            bool artifact = ConfigureArtifact();
+            bool keys = AddKeyboardGrabDistance();
+
             EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
             AssetDatabase.SaveAssets();
-            SetupState.Log($"Grab comfort: {casters} caster(s) widened (far cone {FarConeAngle}°, near radius {NearCastRadius} m); " +
+            SetupState.Log($"Grab comfort: artifact hover highlight {(artifact ? "on" : "NOT FOUND")}, keyboard push/pull (= / −) {(keys ? "on" : "NOT FOUND")}; " +
+                           $" {casters} caster(s) widened (far cone {FarConeAngle}°, near radius {NearCastRadius} m); " +
                            $"{amulets} amulets scaled to {AmuletScale.x * 100f:0} cm with working glow; {sockets} sockets (radius {SocketRadius} m).");
         }
 
@@ -98,6 +109,36 @@ namespace Legacies.EditorSetup
                 glow.hoverIntensity = AmuletHoverIntensity;
                 EditorUtility.SetDirty(glow);
             }
+        }
+
+        /// <summary>The Rysunek Pośrednika: grabbable (set up by SanctuaryUI) + hover highlight on its engraved lines.</summary>
+        static bool ConfigureArtifact()
+        {
+            var artifact = Object.FindObjectsByType<Transform>(FindObjectsInactive.Include)
+                .Select(t => t.gameObject).FirstOrDefault(g => g.name == "Artifact_RysunekPosrednika");
+            if (artifact == null) return false;
+            if (artifact.GetComponent<Collider>() == null) artifact.AddComponent<SphereCollider>();
+            var grab = artifact.GetComponent<XRGrabInteractable>();
+            if (grab == null) { SetupState.Log("Grab comfort: the Rysunek has no XRGrabInteractable – run Legacies → Sprint 5 → Build Menu and HUD.", true); return false; }
+            var r = artifact.GetComponent<Renderer>();
+            if (r != null) PrepareEmission(r.sharedMaterial); // already emissive; keeps the keyword in any case
+            var hl = artifact.GetComponent<HoverHighlight>();
+            if (hl == null) hl = artifact.AddComponent<HoverHighlight>(); // no ?? – Unity fake-null in the editor
+            hl.renderers = r != null ? new[] { r } : new Renderer[0];
+            hl.emissionBoost = 2.2f;
+            hl.addColor = new Color(0.35f, 0.60f, 1.00f, 1f);
+            hl.addIntensity = 1.2f;
+            EditorUtility.SetDirty(hl);
+            return true;
+        }
+
+        static bool AddKeyboardGrabDistance()
+        {
+            var origin = Object.FindFirstObjectByType<XROrigin>(FindObjectsInactive.Include);
+            if (origin == null) return false;
+            if (origin.GetComponent<KeyboardGrabDistance>() == null) origin.gameObject.AddComponent<KeyboardGrabDistance>();
+            EditorUtility.SetDirty(origin.gameObject);
+            return true;
         }
 
         /// <summary>Wider far cone and near sphere on both Near-Far interactors (serialized fields of the XRI casters).</summary>

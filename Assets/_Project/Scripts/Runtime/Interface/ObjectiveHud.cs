@@ -1,5 +1,6 @@
 using System.Collections;
 using Legacies.Core;
+using Legacies.Puzzle;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -46,6 +47,10 @@ namespace Legacies.Interface
         public TMP_Text sheetProgress;
         [Tooltip("Covenant hieroglyphs on the sheet: Anubis, Sekhmet, Set, Sobek – left to right, like the sockets on the altar.")]
         public Graphic[] glyphSlots = new Graphic[4];
+        [Tooltip("God shown by each glyph slot (same order as glyphSlots).")]
+        public GodSymbol[] glyphGods = { GodSymbol.Anubis, GodSymbol.Sekhmet, GodSymbol.Set, GodSymbol.Sobek };
+        [Tooltip("Puzzle asked which gods already lie in their sockets. Found in the scene if empty.")]
+        public PuzzleController puzzle;
         public Color glyphDim = new Color(0.30f, 0.20f, 0.10f, 0.45f);
         public Color glyphLit = new Color(0.20f, 0.45f, 1.00f, 1f);
 
@@ -117,11 +122,21 @@ namespace Legacies.Interface
         /// GameStateManager.onGameStarted
         public void OnGameStarted() => Show("hud.header.new", ObjStart, false);
 
-        /// PuzzleController.onProgress (number of correctly filled sockets)
+        /// PuzzleController.onProgress (number of correctly filled sockets).
+        /// Lights the glyph of each god whose amulet lies in its socket – not simply the first N glyphs
+        /// (bug 09.11: laying Sobek first lit Anubis).
         public void OnPuzzleProgress(int correct)
         {
-            SetGlyphs(correct);
+            SetGlyphsFromPuzzle();
             if (correct > 0 && correct < glyphSlots.Length) Show("hud.header.altar", ObjPlace, false);
+        }
+
+        /// <summary>Is the glyph of <paramref name="god"/> lit on the task scroll?</summary>
+        public bool IsGlyphLit(GodSymbol god)
+        {
+            for (int i = 0; i < glyphSlots.Length && i < glyphGods.Length; i++)
+                if (glyphGods[i] == god) return (m_LitMask & (1 << i)) != 0;
+            return false;
         }
 
         /// PuzzleController.onMistake
@@ -223,11 +238,32 @@ namespace Legacies.Interface
             m_Scroll = null;
         }
 
-        void SetGlyphs(int lit)
+        int m_LitMask;
+
+        /// <summary>All glyphs dark (0) or all lit (glyphSlots.Length) – mistake, reset, solved.</summary>
+        void SetGlyphs(int lit) => SetGlyphMask(lit >= glyphSlots.Length ? (1 << glyphSlots.Length) - 1 : 0);
+
+        void SetGlyphsFromPuzzle()
         {
-            LitGlyphs = Mathf.Clamp(lit, 0, glyphSlots.Length);
+            if (puzzle == null) puzzle = FindFirstObjectByType<PuzzleController>();
+            int mask = 0;
+            if (puzzle != null)
+                for (int i = 0; i < glyphSlots.Length && i < glyphGods.Length; i++)
+                    if (puzzle.IsGodPlaced(glyphGods[i])) mask |= 1 << i;
+            SetGlyphMask(mask);
+        }
+
+        void SetGlyphMask(int mask)
+        {
+            m_LitMask = mask;
+            int count = 0;
             for (int i = 0; i < glyphSlots.Length; i++)
-                if (glyphSlots[i] != null) glyphSlots[i].color = i < LitGlyphs ? glyphLit : glyphDim;
+            {
+                bool lit = (mask & (1 << i)) != 0;
+                if (lit) count++;
+                if (glyphSlots[i] != null) glyphSlots[i].color = lit ? glyphLit : glyphDim;
+            }
+            LitGlyphs = count;
             if (sheetProgress != null) sheetProgress.text = Localization.Format("hud.scroll.progress", LitGlyphs);
         }
     }
