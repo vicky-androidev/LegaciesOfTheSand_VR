@@ -114,6 +114,12 @@ namespace Legacies.Core
             onGameCompleted?.Invoke();
         }
 
+        /// <summary>
+        /// Locks / unlocks the player exactly like the start menu does (no walking, no teleport, HUD hidden).
+        /// Used by the ending (EndingSequence) while the screen fades to the title.
+        /// </summary>
+        public void SetPlayerLocked(bool locked) => SetMenuLock(locked);
+
         public void QuitGame()
         {
 #if UNITY_EDITOR

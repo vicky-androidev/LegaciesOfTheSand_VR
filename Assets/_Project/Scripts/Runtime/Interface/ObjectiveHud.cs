@@ -25,6 +25,7 @@ namespace Legacies.Interface
         public const string ObjStart = "obj.start";
         public const string ObjPlace = "obj.place";
         public const string ObjMistake = "obj.mistake";
+        public const string ObjWarning = "obj.warning";
         public const string ObjSolved = "obj.solved";
         public const string ObjDone = "obj.done";
 
@@ -144,6 +145,16 @@ namespace Legacies.Interface
         {
             SetGlyphs(0);
             Show("hud.header.mistake", ObjMistake, true);
+        }
+
+        /// PuzzleController.onWarning – a god lies in a foreign socket, the grace period runs (red notification)
+        public void OnPuzzleWarning() => Show("hud.header.warning", ObjWarning, true);
+
+        /// PuzzleController.onWarningCleared – the wrong god was taken back in time
+        public void OnPuzzleWarningCleared()
+        {
+            SetGlyphsFromPuzzle();
+            Show("hud.header.appeased", ObjPlace, false);
         }
 
         /// PuzzleController.onReset

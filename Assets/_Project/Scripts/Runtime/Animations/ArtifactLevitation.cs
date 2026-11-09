@@ -8,10 +8,11 @@ namespace Legacies.Animations
 {
     /// <summary>
     /// Sprint 6 – the Rysunek Pośrednika comes alive (Animator Controller AC_RysunekPosrednika):
-    ///  Base layer "Float"  – Dormant: the stone ball barely lifts off its bronze cradle and breathes (6 s loop).
-    ///                        trigger "Awaken" (the monolith door starts to sink) → Awakening: it rises 16 cm over 4 s
-    ///                        while sand pours off its cradle → Awakened: floats higher, a slower, wider bob.
-    ///  Layer "Spin"        – one 30 s turn of the engraved ball; the state speed is the float "SpinSpeed"
+    ///  Base layer "Float"  – Dormant: the stone ball hovers 3–8 cm above its bronze cradle, rising and sinking with a
+    ///                        slight sway (4 s loop) – visibly levitating. Trigger "Awaken" (the monolith door starts
+    ///                        to sink) → Awakening: it rises to 20 cm over 4 s while sand pours off its cradle →
+    ///                        Awakened: floats there, bobbing 6 cm.
+    ///  Layer "Spin"        – one 12 s turn of the engraved ball; the state speed is the float "SpinSpeed"
     ///                        (1 → <see cref="awakenedSpinSpeed"/> after the awakening, ramped smoothly).
     /// Taken by a hand → the Animator stops (the ball is in the hand now), the aura goes out and a burst of the
     /// Knowledge flashes. Hierarchy built by Legacies → Sprint 6:
@@ -31,7 +32,7 @@ namespace Legacies.Animations
         [Tooltip("Burst when the player takes the ball.")]
         public ParticleFeedback takenFx;
 
-        [Min(0f)] public float awakenedSpinSpeed = 3f;
+        [Min(0f)] public float awakenedSpinSpeed = 1.8f;
         [Min(0.01f)] public float spinRampSeconds = 4f;
 
         public static readonly int AwakenId = Animator.StringToHash("Awaken");

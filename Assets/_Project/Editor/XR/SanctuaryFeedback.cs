@@ -3,13 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Legacies.Animations;
+using Legacies.Atmosphere;
 using Legacies.Core;
 using Legacies.Doors;
 using Legacies.FX;
 using Legacies.Interactions;
+using Legacies.Interface;
 using Legacies.Lore;
 using Legacies.Puzzle;
 using Legacies.Traps;
+using TMPro;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEditor.Events;
@@ -24,26 +27,26 @@ using Object = UnityEngine.Object;
 namespace Legacies.EditorSetup
 {
     /// <summary>
-    /// Sprint 6 – animations, particle feedback and the first new interaction of the Sanctuary.
+    /// Sprint 6 – animations, particle feedback and interaction feedback of the Sanctuary (+ the ending).
     ///
     /// Animation (Animator Controllers in Art/Animation)
-    ///  • AC_RysunekPosrednika on Pedestal_Altar/Artifact_Levitation: layer Float (Dormant → Awakening → Awakened, trigger
-    ///    "Awaken" from MonolithDoor.onOpening) + layer Spin (one turn per 30 s × float "SpinSpeed").
-    ///  • AC_CovenantSeal on Doors/MonolithDoor/Slab: 1D Blend Tree on "Progress" (0–4 rays of the bronze seal light up
-    ///    blue, one per god on the altar), trigger "Mistake" (red flare), bool "Solved" (golden flare).
-    /// Particles (URP Particles/Unlit, prefabs in Prefabs/FX, all Play On Awake off, World space, Facing billboards,
-    /// max on-screen size 20 % of the view)
-    ///  • sockets: beckoning motes (held amulet near), accept (blue sparks + gold dust + ring), reject (blood-red sand),
-    ///  • dart slits: sand trickles during the 0.6 s wind-up (the player's cue), puff when the darts fly,
-    ///  • monolith door: sand pours from the lintel and dust rolls along the floor while it sinks,
-    ///  • Rysunek Pośrednika: sand off the cradle while it rises, an aura of the Knowledge, a burst when taken,
-    ///  • Djed recall: gold swirl where an amulet vanishes and where it reappears.
+    ///  • AC_Fire on every torch / brazier light (FireFlicker): Burn loop (light, flame height, sway) and Gust – when the
+    ///    monolith door opens, a wave of air (AirGust) makes every fire duck, bend away from the door and flare.
+    ///  • AC_RysunekPosrednika on Pedestal_Altar/Artifact_Levitation: layer Float (Dormant: hovers 3–8 cm with a sway →
+    ///    Awakening → Awakened, trigger "Awaken" from MonolithDoor.onOpening) + layer Spin (12 s a turn × "SpinSpeed").
+    ///  • AC_CovenantSeal on Doors/MonolithDoor/Slab: Blend Tree "Progress" (rays light up blue per god), Warning (red
+    ///    throb, faster as the grace period runs out), Mistake (red flare), Solved (golden flare).
+    /// Particles (URP Particles/Unlit, prefabs in Prefabs/FX, Play On Awake off, Facing billboards, ≤ 20 % of the view)
+    ///  • sockets: sand vortex while a held amulet is near (the same for every amulet), accept (blue sparks + gold dust
+    ///    + ring), reject (blood-red sand: a god in a foreign socket), settle (ordinary sand: the Pharaoh's seal),
+    ///  • dart slits: sand trickles while the gods are restless (grace period) and during the wind-up, a puff on firing,
+    ///  • monolith door: a curtain of sand + two thick streams from the lintel, small drifting dust puffs, dust at the floor,
+    ///  • Rysunek Pośrednika: sand off the cradle while it rises, an aura of the Knowledge, a burst when taken.
     /// Interaction (XR Interaction Toolkit)
-    ///  • Djed of Return – custom XRI interactable <see cref="RitualLever"/>: lift the tilted pillar upright → every
-    ///    amulet not in a hand returns to its table (<see cref="AmuletRecall"/>). Stands by itself once solved.
-    ///  • Sockets: <see cref="AmuletOnlyFilter"/> (hover/select filter), ghost preview of the amulet (hover meshes),
-    ///    <see cref="SocketFeedback"/> (particles + haptics).
-    ///  • Amulets: dynamic attach (taken where the hand touches them) + 0.15 s ease into the socket.
+    ///  • Sockets: AmuletOnlyFilter, ghost preview of the amulet (hover meshes), SocketFeedback (particles + haptics).
+    ///  • Amulets: dynamic attach + 0.15 s ease into the socket. Grace period for a wrong god (PuzzleController).
+    ///  • 09.11: the Djed of Return lever is removed (scene object, AmuletRecall, RitualLever and its assets).
+    /// Ending: fade to black (Legacies/ScreenFade) → the title in the void (EndingSequence on GameStateManager.onGameCompleted).
     /// Nothing new is static, so the lightmaps stay valid – no re-bake needed.
     /// Idempotent. Called by SanctuaryGrayboxBuilder after every rebuild; menu: Legacies → Sprint 6.
     /// </summary>
@@ -55,10 +58,23 @@ namespace Legacies.EditorSetup
         const string k_FxPrefabs = "Assets/_Project/Prefabs/FX";
         const string k_AnimArtifact = "Assets/_Project/Art/Animation/RysunekPosrednika";
         const string k_AnimSeal = "Assets/_Project/Art/Animation/CovenantSeal";
+        const string k_AnimFire = "Assets/_Project/Art/Animation/Fire";
+        const string k_Fonts = "Assets/_Project/Art/Fonts";
+        const string k_UIMat = "Assets/_Project/Art/UI/Materials";
 
         public const string ArtifactName = "Artifact_RysunekPosrednika";
         public const string LevitationName = "Artifact_Levitation";
-        public const string DjedName = "Djed_OfReturn";
+        const int k_UILayer = 5;
+
+        /// <summary>Removed on 09.11 together with the Djed of Return lever.</summary>
+        static readonly string[] k_Obsolete =
+        {
+            "Assets/_Project/Scripts/Runtime/Interactions/RitualLever.cs",
+            "Assets/_Project/Scripts/Runtime/Puzzle/AmuletRecall.cs",
+            "Assets/_Project/Prefabs/FX/FX_RecallVanish.prefab",
+            "Assets/_Project/Prefabs/FX/FX_RecallAppear.prefab",
+            "Assets/_Project/Art/Materials/M_Djed_GildedBronze.mat",
+        };
 
         // Palette of the Sanctuary
         static readonly Color k_Knowledge = new Color(0.30f, 0.55f, 1.00f);
@@ -68,14 +84,16 @@ namespace Legacies.EditorSetup
         static readonly Color k_Blood = new Color(0.55f, 0.07f, 0.04f);
         static readonly Color k_BloodBright = new Color(1.00f, 0.25f, 0.12f);
         static readonly Color k_Sand = new Color(0.80f, 0.68f, 0.50f);
+        static readonly Color k_SandLight = new Color(0.90f, 0.79f, 0.60f);
         static readonly Color k_SandDark = new Color(0.62f, 0.50f, 0.34f);
+        static readonly Color k_TitleGold = new Color(0.83f, 0.69f, 0.38f);
 
         /// <summary>Order in which the seal's rays light up: upper-left, upper-right, lower-right, lower-left (clockwise).</summary>
         static readonly int[] k_RayOrder = { 1, 0, 3, 2 };
 
         // ------------------------------------------------------------------ menu
 
-        [MenuItem("Legacies/Sprint 6/Build Animations, Particles and the Djed (feedback)", priority = 340)]
+        [MenuItem("Legacies/Sprint 6/Build Animations, Particles and Ending (feedback)", priority = 340)]
         static void BuildMenu()
         {
             if (!SanctuaryLighting.OpenSanctuaryScene()) return;
@@ -84,7 +102,7 @@ namespace Legacies.EditorSetup
             int problems = Validate(false);
             EditorUtility.DisplayDialog("Legacies – Sprint 6",
                 problems == 0
-                    ? "Animations, particle feedback and the Djed of Return are set up in SanctuaryScene.\n\nNo re-bake needed. Run Legacies → Setup → Verify SanctuaryScene in Play Mode to test it end-to-end."
+                    ? "Fire, levitation, the Covenant seal, particle feedback, the grace period and the ending are set up in SanctuaryScene.\n\nNo re-bake needed. Run Legacies → Setup → Verify SanctuaryScene in Play Mode to test it end-to-end."
                     : $"Set up with {problems} problem(s) – see the Console / Logs/LegaciesSetupReport.md.",
                 "OK");
         }
@@ -101,15 +119,15 @@ namespace Legacies.EditorSetup
 
         sealed class FxAssets
         {
-            public Material additive, ring, sand, dust, ghost, ghostBlocked, sealBronze, sealPlate, djed;
-            public ParticleFeedback socketBeckon, socketAccept, socketReject, dartDust, doorSandfall,
-                                    artifactAura, artifactAwaken, artifactTaken, recallVanish, recallAppear;
-            public AnimatorController artifactController, sealController;
+            public Material additive, ring, sand, dust, ghost, ghostBlocked, sealBronze, sealPlate, screenFade;
+            public ParticleFeedback socketBeckon, socketAccept, socketReject, socketSettle, dartDust, dartWarning, doorSandfall,
+                                    artifactAura, artifactAwaken, artifactTaken;
+            public AnimatorController artifactController, sealController, fireController;
         }
 
         public static void Apply()
         {
-            foreach (var f in new[] { k_VfxTex, k_VfxMat, k_FxPrefabs, k_AnimArtifact, k_AnimSeal })
+            foreach (var f in new[] { k_VfxTex, k_VfxMat, k_FxPrefabs, k_AnimArtifact, k_AnimSeal, k_AnimFire })
                 XRProjectConfigurator.EnsureFolder(f);
 
             var puzzle = Object.FindFirstObjectByType<PuzzleController>(FindObjectsInactive.Include);
@@ -121,28 +139,47 @@ namespace Legacies.EditorSetup
                 return;
             }
 
+            RemoveDjed(puzzle);
+
             var a = new FxAssets();
             CreateMaterials(a);
             CreateParticlePrefabs(a, trap != null ? trap.windUp : 0.6f, door.openDuration);
             a.artifactController = CreateArtifactController();
             a.sealController = CreateSealController();
+            a.fireController = CreateFireController();
 
             // Re-run safe: drop this builder's old listeners (and broken ones) once, then wire everything again
             Prune(puzzle.onMistake); Prune(puzzle.onSolved); Prune(door.onOpening);
+            Clear(puzzle.onWarning); Clear(puzzle.onWarningCleared);
 
             int sockets = SetupSockets(puzzle, a);
             int slits = SetupDartTrap(puzzle, trap, a);
             SetupDoor(door, a);
             bool seal = SetupSeal(puzzle, door, a);
             bool artifact = SetupArtifact(door, a);
-            bool djed = SetupDjed(puzzle, a);
+            int fires = SetupFires(door, a);
             int amulets = SetupPreciseGrab();
+            SetupWarningHud(puzzle);
+            bool ending = SetupEnding(a);
 
             EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
             AssetDatabase.SaveAssets();
-            SetupState.Log($"Sprint 6: {sockets} sockets with filter + ghost preview + particles/haptics; {slits} dart slits with sand; " +
+            SetupState.Log($"Sprint 6: {sockets} sockets (filter, ghost, particles, haptics); grace period {puzzle.graceSeconds:0.#} s; {slits} dart slits with sand; " +
                            $"door sandfall; seal animator {(seal ? "on" : "MISSING")}; Rysunek levitation {(artifact ? "on" : "MISSING")}; " +
-                           $"Djed of Return {(djed ? "on" : "MISSING")}; {amulets} amulets with dynamic attach.");
+                           $"{fires} fires with AC_Fire + air gust; {amulets} amulets with dynamic attach; ending {(ending ? "on" : "MISSING")}.");
+        }
+
+        // ================================================================== removal of the Djed (09.11)
+
+        static void RemoveDjed(PuzzleController puzzle)
+        {
+            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include).Where(x => x != null && x.name == "Djed_OfReturn").ToArray())
+                Object.DestroyImmediate(t.gameObject);
+            foreach (var mb in puzzle.GetComponents<MonoBehaviour>())
+                if (mb != null && mb.GetType().Name == "AmuletRecall") Object.DestroyImmediate(mb, true);
+            foreach (var path in k_Obsolete)
+                if (AssetDatabase.LoadMainAssetAtPath(path) != null && AssetDatabase.DeleteAsset(path))
+                    SetupState.Log("Sprint 6: removed obsolete " + path);
         }
 
         // ================================================================== textures & materials
@@ -165,9 +202,14 @@ namespace Legacies.EditorSetup
 
             var bronze = AssetDatabase.LoadAssetAtPath<Material>($"{k_Mat}/M_Bronze_Aged.mat");
             var plate = AssetDatabase.LoadAssetAtPath<Material>($"{k_Mat}/M_SocketPlate_Glow.mat");
-            a.sealBronze = CopyEmissive(bronze, "M_Seal_Bronze", null);
-            a.sealPlate = CopyEmissive(plate, "M_Seal_GodPlate", null);
-            a.djed = CopyEmissive(bronze, "M_Djed_GildedBronze", new Color(0.66f, 0.48f, 0.22f));
+            // bronze caps of the hint scrolls glow on hover – the keyword must stay on (self-test 09.11: it was lost)
+            SanctuaryInteraction.PrepareEmission(bronze);
+            a.sealBronze = CopyEmissive(bronze, "M_Seal_Bronze");
+            a.sealPlate = CopyEmissive(plate, "M_Seal_GodPlate");
+
+            a.screenFade = Mat(k_Mat, "M_ScreenFade", "Legacies/ScreenFade");
+            a.screenFade.SetColor("_Color", new Color(0f, 0f, 0f, 0f));
+            EditorUtility.SetDirty(a.screenFade);
         }
 
         /// <summary>White texture whose alpha is f(r), r = 0 in the centre … 1 at the edge. Written once.</summary>
@@ -207,7 +249,7 @@ namespace Legacies.EditorSetup
         static Material Mat(string folder, string name, string shaderName)
         {
             var shader = Shader.Find(shaderName);
-            if (shader == null) SetupState.Log($"Sprint 6: shader '{shaderName}' not found (is URP installed?).", true);
+            if (shader == null) SetupState.Log($"Sprint 6: shader '{shaderName}' not found.", true);
             string path = $"{folder}/{name}.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (m == null)
@@ -251,7 +293,7 @@ namespace Legacies.EditorSetup
         }
 
         /// <summary>Own copy of a level material with a working _EMISSION keyword, so only these renderers glow.</summary>
-        static Material CopyEmissive(Material source, string name, Color? baseColor)
+        static Material CopyEmissive(Material source, string name)
         {
             string path = $"{k_Mat}/{name}.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -261,7 +303,6 @@ namespace Legacies.EditorSetup
                 AssetDatabase.CreateAsset(m, path);
             }
             else if (source != null) m.CopyPropertiesFromMaterial(source);
-            if (baseColor.HasValue && m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor.Value);
             if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
             SanctuaryInteraction.PrepareEmission(m); // keyword on, near-black, RealtimeEmissive (no effect on the bake)
             return m;
@@ -301,8 +342,9 @@ namespace Legacies.EditorSetup
             public float stretch;
         }
 
-        static readonly Vector3 k_Up = new Vector3(-90f, 0f, 0f);   // cone / box emit along +Z → rotated to point up
-        static readonly Vector3 k_Flat = new Vector3(90f, 0f, 0f);  // circle (XY plane) → lying flat (XZ)
+        static readonly Vector3 k_Up = new Vector3(-90f, 0f, 0f);       // cone / box emit along +Z → rotated to point up
+        static readonly Vector3 k_Flat = new Vector3(90f, 0f, 0f);      // circle (XY plane) → lying flat (XZ)
+        static readonly Vector3 k_Back = new Vector3(0f, 180f, 0f);     // box emits along −Z (from the door into the hall)
         static Vector2 V(float a, float b) => new Vector2(a, b);
         static Color A(Color c, float alpha) => new Color(c.r, c.g, c.b, alpha);
 
@@ -429,12 +471,20 @@ namespace Legacies.EditorSetup
 
         static void CreateParticlePrefabs(FxAssets a, float dartWindUp, float doorDuration)
         {
-            // --- Altar socket: "the altar is listening" – motes circle up while a held amulet hovers over the plate
+            // --- Altar socket: "the altar is listening" – a vortex of sand whirls up while a held amulet hovers over it.
+            //     Identical for every amulet (the Pharaoh's seal too): the altar gives nothing away before you commit.
             a.socketBeckon = SavePrefab("FX_SocketBeckon",
-                new Fx { name = "Motes_Beckon", mat = a.additive, loop = true, duration = 2f, rate = 9f, life = V(1.6f, 2.4f), speed = V(0f, 0f),
-                         size = V(0.007f, 0.015f), c0 = k_Knowledge, c1 = k_Gold, shape = ParticleSystemShapeType.Circle, radius = 0.13f,
-                         thickness = 0.2f, shapeRot = k_Flat, velocity = new Vector3(0f, 0.07f, 0f), orbitalY = 1.1f, radial = -0.02f,
-                         noise = 0.03f, fadeIn = 0.25f, fadeOut = 0.6f, max = 30 });
+                new Fx { name = "Sand_Vortex", mat = a.sand, loop = true, duration = 2f, rate = 55f, life = V(1.0f, 1.6f), speed = V(0f, 0f),
+                         size = V(0.008f, 0.02f), c0 = k_SandLight, c1 = k_Sand, shape = ParticleSystemShapeType.Circle, radius = 0.17f,
+                         thickness = 0.15f, shapeRot = k_Flat, velocity = new Vector3(0f, 0.16f, 0f), orbitalY = 4.5f, radial = -0.08f,
+                         noise = 0.04f, fadeIn = 0.15f, fadeOut = 0.7f, sizeTo = 0.6f, max = 100 },
+                new Fx { name = "Dust_Swirl", mat = a.dust, loop = true, duration = 2f, rate = 6f, life = V(1.2f, 1.8f), speed = V(0f, 0f),
+                         size = V(0.05f, 0.1f), c0 = A(k_Sand, 0.18f), c1 = A(k_SandDark, 0.14f), shape = ParticleSystemShapeType.Circle, radius = 0.12f,
+                         shapeRot = k_Flat, velocity = new Vector3(0f, 0.08f, 0f), orbitalY = 3f, fadeIn = 0.25f, fadeOut = 0.6f,
+                         sizeFrom = 0.6f, sizeTo = 1.4f, max = 14 },
+                new Fx { name = "Motes_Knowledge", mat = a.additive, loop = true, duration = 2f, rate = 5f, life = V(1.5f, 2.2f), speed = V(0f, 0f),
+                         size = V(0.006f, 0.012f), c0 = k_Knowledge, c1 = k_Gold, shape = ParticleSystemShapeType.Circle, radius = 0.14f,
+                         shapeRot = k_Flat, velocity = new Vector3(0f, 0.1f, 0f), orbitalY = 2.5f, fadeIn = 0.25f, fadeOut = 0.6f, max = 14 });
 
             // --- Correct god laid down: blue sparks of the Knowledge, a ring of gold dust, a ring of light on the plate
             a.socketAccept = SavePrefab("FX_SocketAccept",
@@ -448,7 +498,7 @@ namespace Legacies.EditorSetup
                          size = V(0.2f, 0.2f), c0 = k_Knowledge, c1 = k_KnowledgeWhite, shapeOn = false, render = ParticleSystemRenderMode.HorizontalBillboard,
                          fadeIn = 0.05f, fadeOut = 0.3f, sizeFrom = 0.5f, sizeTo = 1.8f, max = 2 });
 
-            // --- False seal: blood-red sand bursts out of the socket, embers of the gods' wrath, a red ring
+            // --- A god in a foreign socket (the warning): blood-red sand bursts out, embers of the gods' wrath, a red ring
             a.socketReject = SavePrefab("FX_SocketReject",
                 new Fx { name = "Sand_Blood", mat = a.sand, burst = 42, life = V(0.7f, 1.3f), speed = V(0.6f, 1.5f), size = V(0.008f, 0.022f),
                          c0 = k_Blood, c1 = new Color(0.62f, 0.2f, 0.1f), gravity = 1.1f, shape = ParticleSystemShapeType.Cone, angle = 55f, radius = 0.08f,
@@ -460,28 +510,53 @@ namespace Legacies.EditorSetup
                          size = V(0.22f, 0.22f), c0 = new Color(0.9f, 0.12f, 0.06f), c1 = new Color(0.9f, 0.12f, 0.06f), shapeOn = false,
                          render = ParticleSystemRenderMode.HorizontalBillboard, fadeIn = 0.03f, fadeOut = 0.3f, sizeFrom = 0.6f, sizeTo = 1.6f, max = 2 });
 
+            // --- The Pharaoh's seal: ordinary sand, as if the altar accepted it – the darts answer a heartbeat later
+            a.socketSettle = SavePrefab("FX_SocketSettle",
+                new Fx { name = "Sand_Settle", mat = a.sand, burst = 30, life = V(0.6f, 1.1f), speed = V(0.15f, 0.45f), size = V(0.008f, 0.02f),
+                         c0 = k_SandLight, c1 = k_Sand, gravity = 0.8f, shape = ParticleSystemShapeType.Circle, radius = 0.12f, thickness = 0f,
+                         shapeRot = k_Flat, drag = 1.5f, fadeIn = 0.02f, fadeOut = 0.7f, max = 40 },
+                new Fx { name = "Dust_Settle", mat = a.dust, burst = 6, life = V(1.0f, 1.6f), speed = V(0.05f, 0.15f), size = V(0.06f, 0.12f),
+                         c0 = A(k_Sand, 0.2f), c1 = A(k_SandDark, 0.15f), gravity = -0.01f, shape = ParticleSystemShapeType.Circle, radius = 0.1f,
+                         shapeRot = k_Flat, fadeIn = 0.1f, fadeOut = 0.5f, sizeFrom = 0.6f, sizeTo = 1.5f, max = 8 });
+
             // --- Dart slit: sand trickles out during the wind-up, a puff when the darts leave (shape = the 26 cm slit)
             a.dartDust = SavePrefab("FX_DartSlitDust",
                 new Fx { name = "Sand_Trickle", mat = a.sand, duration = dartWindUp + 0.05f, rate = 16f, burst = 10, burstTime = dartWindUp,
                          life = V(0.8f, 1.3f), speed = V(0.05f, 0.25f), size = V(0.008f, 0.02f), c0 = A(k_Sand, 0.9f), c1 = k_SandDark, gravity = 0.9f,
                          shape = ParticleSystemShapeType.Box, box = new Vector3(0.26f, 0.025f, 0.01f), drag = 0.5f, fadeIn = 0.05f, fadeOut = 0.7f, max = 30 });
+            // … and a thin trickle all through the grace period: the mechanism in the walls is stirring
+            a.dartWarning = SavePrefab("FX_DartSlitWarning",
+                new Fx { name = "Sand_Stirring", mat = a.sand, loop = true, duration = 1f, rate = 8f, life = V(0.8f, 1.2f), speed = V(0.02f, 0.12f),
+                         size = V(0.007f, 0.016f), c0 = A(k_Sand, 0.9f), c1 = k_SandDark, gravity = 0.9f, shape = ParticleSystemShapeType.Box,
+                         box = new Vector3(0.26f, 0.025f, 0.01f), fadeIn = 0.05f, fadeOut = 0.7f, max = 16 });
 
-            // --- Monolith door: sand pours from the lintel while the slab sinks, dust rolls into the hall at the floor
+            // --- Monolith door: a curtain of sand + two thick streams from the lintel, drifting dust puffs, dust at the floor
             float pour = Mathf.Max(1f, doorDuration - 0.5f);
+            var fade = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(0.6f, 0.7f), new Keyframe(1f, 0.25f));
             a.doorSandfall = SavePrefab("FX_DoorSandfall",
-                new Fx { name = "Sand_Fall", mat = a.sand, duration = pour, rate = 70f, rateCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(0.6f, 0.6f), new Keyframe(1f, 0.15f)),
-                         life = V(0.8f, 0.95f), speed = V(0f, 0f), size = V(0.01f, 0.028f), c0 = k_Sand, c1 = k_SandDark, gravity = 1f,
-                         shape = ParticleSystemShapeType.Box, box = new Vector3(2.9f, 0.02f, 0.08f), noise = 0.05f, fadeIn = 0.05f, fadeOut = 0.85f, max = 160 },
-                new Fx { name = "Dust_Cloud", mat = a.dust, pos = new Vector3(0f, -3.85f, -0.1f), duration = pour, rate = 3f, life = V(2.6f, 3.6f),
-                         speed = V(0.05f, 0.18f), size = V(0.35f, 0.75f), c0 = A(k_Sand, 0.16f), c1 = A(k_SandDark, 0.12f), gravity = -0.01f,
-                         shape = ParticleSystemShapeType.Box, box = new Vector3(2.7f, 0.05f, 0.1f), shapeRot = new Vector3(0f, 180f, 0f),
-                         fadeIn = 0.3f, fadeOut = 0.6f, sizeFrom = 0.6f, sizeTo = 1.4f, max = 14 });
+                new Fx { name = "Sand_Curtain", mat = a.sand, duration = pour, rate = 190f, rateCurve = fade, life = V(0.8f, 0.95f), speed = V(0f, 0f),
+                         size = V(0.012f, 0.034f), c0 = k_Sand, c1 = k_SandDark, gravity = 1f, shape = ParticleSystemShapeType.Box,
+                         box = new Vector3(2.9f, 0.02f, 0.1f), noise = 0.06f, fadeIn = 0.05f, fadeOut = 0.85f, max = 200 },
+                new Fx { name = "Sand_Stream_W", mat = a.sand, pos = new Vector3(-1.38f, 0f, 0f), duration = pour, rate = 45f, rateCurve = fade,
+                         life = V(0.8f, 0.95f), speed = V(0f, 0.05f), size = V(0.015f, 0.04f), c0 = k_SandLight, c1 = k_Sand, gravity = 1f,
+                         shape = ParticleSystemShapeType.Box, box = new Vector3(0.12f, 0.02f, 0.06f), fadeIn = 0.05f, fadeOut = 0.85f, max = 60 },
+                new Fx { name = "Sand_Stream_E", mat = a.sand, pos = new Vector3(1.38f, 0f, 0f), duration = pour, rate = 45f, rateCurve = fade,
+                         life = V(0.8f, 0.95f), speed = V(0f, 0.05f), size = V(0.015f, 0.04f), c0 = k_SandLight, c1 = k_Sand, gravity = 1f,
+                         shape = ParticleSystemShapeType.Box, box = new Vector3(0.12f, 0.02f, 0.06f), fadeIn = 0.05f, fadeOut = 0.85f, max = 60 },
+                new Fx { name = "Dust_Puffs", mat = a.dust, pos = new Vector3(0f, -0.1f, 0f), duration = pour, rate = 9f, life = V(1.6f, 2.6f),
+                         speed = V(0.04f, 0.16f), size = V(0.12f, 0.3f), c0 = A(k_Sand, 0.2f), c1 = A(k_SandDark, 0.14f), gravity = 0.04f,
+                         shape = ParticleSystemShapeType.Box, box = new Vector3(2.8f, 0.05f, 0.1f), shapeRot = k_Back, noise = 0.05f, noiseFreq = 0.6f,
+                         fadeIn = 0.2f, fadeOut = 0.55f, sizeFrom = 0.5f, sizeTo = 1.6f, max = 30 },
+                new Fx { name = "Dust_Cloud", mat = a.dust, pos = new Vector3(0f, -3.85f, -0.1f), duration = pour, rate = 5f, life = V(2.6f, 3.6f),
+                         speed = V(0.05f, 0.18f), size = V(0.35f, 0.8f), c0 = A(k_Sand, 0.16f), c1 = A(k_SandDark, 0.12f), gravity = -0.01f,
+                         shape = ParticleSystemShapeType.Box, box = new Vector3(2.7f, 0.05f, 0.1f), shapeRot = k_Back,
+                         fadeIn = 0.3f, fadeOut = 0.6f, sizeFrom = 0.6f, sizeTo = 1.4f, max = 20 });
 
             // --- Rysunek Pośrednika: aura of the Knowledge (local space – follows the floating ball)
             a.artifactAura = SavePrefab("FX_ArtifactAura",
                 new Fx { name = "Motes_Knowledge", mat = a.additive, loop = true, duration = 3f, rate = 7f, life = V(2.4f, 3.4f), speed = V(0f, 0f),
                          size = V(0.006f, 0.013f), c0 = k_Knowledge, c1 = k_KnowledgeWhite, localSim = true, shape = ParticleSystemShapeType.Sphere,
-                         radius = 0.22f, thickness = 0f, orbitalY = 0.5f, radial = 0.015f, noise = 0.02f, fadeIn = 0.3f, fadeOut = 0.6f, max = 28 });
+                         radius = 0.22f, thickness = 0f, orbitalY = 0.8f, radial = 0.015f, noise = 0.02f, fadeIn = 0.3f, fadeOut = 0.6f, max = 28 });
 
             // --- … sand slides off its cradle while it rises (4 s, as long as the Awakening clip)
             a.artifactAwaken = SavePrefab("FX_ArtifactAwaken",
@@ -497,21 +572,6 @@ namespace Legacies.EditorSetup
                 new Fx { name = "Burst_Knowledge", mat = a.additive, burst = 40, life = V(0.5f, 1.0f), speed = V(0.6f, 1.6f), size = V(0.008f, 0.018f),
                          c0 = k_Knowledge, c1 = k_KnowledgeWhite, shape = ParticleSystemShapeType.Sphere, radius = 0.14f, thickness = 0f,
                          drag = 2.2f, stretch = 1.8f, fadeIn = 0.03f, fadeOut = 0.5f, max = 48 });
-
-            // --- Djed recall: gold swirl out (vanish) and in (appear on the table)
-            a.recallVanish = SavePrefab("FX_RecallVanish",
-                new Fx { name = "Swirl_Gold", mat = a.additive, burst = 26, life = V(0.6f, 1.0f), speed = V(0f, 0f), size = V(0.01f, 0.022f),
-                         c0 = k_Gold, c1 = k_GoldDeep, shape = ParticleSystemShapeType.Sphere, radius = 0.1f, velocity = new Vector3(0f, 0.35f, 0f),
-                         orbitalY = 3.5f, radial = 0.35f, drag = 0.5f, fadeIn = 0.05f, fadeOut = 0.5f, max = 32 },
-                new Fx { name = "Sand_Gold", mat = a.sand, burst = 18, life = V(0.6f, 1.0f), speed = V(0.3f, 0.7f), size = V(0.006f, 0.014f),
-                         c0 = k_Gold, c1 = k_Sand, gravity = 0.6f, shape = ParticleSystemShapeType.Cone, angle = 35f, radius = 0.05f, shapeRot = k_Up,
-                         fadeIn = 0.02f, fadeOut = 0.7f, max = 24 });
-            a.recallAppear = SavePrefab("FX_RecallAppear",
-                new Fx { name = "Swirl_In", mat = a.additive, burst = 26, life = V(0.5f, 0.6f), speed = V(0f, 0f), size = V(0.01f, 0.02f),
-                         c0 = k_Gold, c1 = k_KnowledgeWhite, shape = ParticleSystemShapeType.Sphere, radius = 0.28f, thickness = 0f,
-                         orbitalY = 3f, radial = -0.45f, fadeIn = 0.1f, fadeOut = 0.6f, sizeTo = 0.4f, max = 32 },
-                new Fx { name = "Ring_Gold", mat = a.ring, burst = 1, life = V(0.5f, 0.5f), speed = V(0f, 0f), size = V(0.3f, 0.3f), c0 = k_Gold, c1 = k_Gold,
-                         shapeOn = false, render = ParticleSystemRenderMode.HorizontalBillboard, fadeIn = 0.05f, fadeOut = 0.4f, sizeFrom = 1.4f, sizeTo = 0.3f, max = 2 });
         }
 
         /// <summary>Fresh instance of an FX prefab under <paramref name="parent"/> (an old one with the same name is replaced).</summary>
@@ -558,11 +618,31 @@ namespace Legacies.EditorSetup
             return new AnimationCurve(keys);
         }
 
+        /// <summary>Keys with smooth (clamped auto) tangents – an irregular, organic line through the values (fire).</summary>
+        static AnimationCurve Organic(params float[] timeValue)
+        {
+            var c = new AnimationCurve();
+            for (int i = 0; i + 1 < timeValue.Length; i += 2) c.AddKey(timeValue[i], timeValue[i + 1]);
+            for (int i = 0; i < c.length; i++)
+            {
+                AnimationUtility.SetKeyLeftTangentMode(c, i, AnimationUtility.TangentMode.ClampedAuto);
+                AnimationUtility.SetKeyRightTangentMode(c, i, AnimationUtility.TangentMode.ClampedAuto);
+            }
+            return c;
+        }
+
         static void LocalPosition(AnimationClip clip, string path, AnimationCurve y, float length)
         {
             Bind(clip, path, typeof(Transform), "m_LocalPosition.x", AnimationCurve.Constant(0f, length, 0f));
             Bind(clip, path, typeof(Transform), "m_LocalPosition.y", y);
             Bind(clip, path, typeof(Transform), "m_LocalPosition.z", AnimationCurve.Constant(0f, length, 0f));
+        }
+
+        static void LocalEuler(AnimationClip clip, string path, AnimationCurve x, AnimationCurve y, AnimationCurve z)
+        {
+            Bind(clip, path, typeof(Transform), "localEulerAnglesRaw.x", x);
+            Bind(clip, path, typeof(Transform), "localEulerAnglesRaw.y", y);
+            Bind(clip, path, typeof(Transform), "localEulerAnglesRaw.z", z);
         }
 
         static AnimatorController NewController(string path)
@@ -582,30 +662,31 @@ namespace Legacies.EditorSetup
         }
 
         /// <summary>
-        /// AC_RysunekPosrednika. Paths are relative to Artifact_Levitation: "Float" bobs / rises, "Float/Spin" turns.
+        /// AC_RysunekPosrednika. Paths are relative to Artifact_Levitation: "Float" bobs / rises / sways, "Float/Spin" turns.
         /// </summary>
         static AnimatorController CreateArtifactController()
         {
-            // Dormant: lifts 2 cm off the cradle and settles again (6 s). Never below 4 mm – it would sink into the ring.
+            // Dormant: hovers 3–8 cm above the cradle and sways ±2.5° (4 s) – clearly levitating, never touching the ring
             var dormant = Clip(k_AnimArtifact, "AN_Rysunek_Dormant");
-            LocalPosition(dormant, "Float", Ease(0f, 0.004f, 3f, 0.024f, 6f, 0.004f), 6f);
+            LocalPosition(dormant, "Float", Ease(0f, 0.03f, 2f, 0.08f, 4f, 0.03f), 4f);
+            LocalEuler(dormant, "Float", Ease(0f, 2.5f, 2f, -2.5f, 4f, 2.5f), AnimationCurve.Constant(0f, 4f, 0f), Ease(0f, -1.5f, 2f, 1.5f, 4f, -1.5f));
             FinishClip(dormant, true);
 
-            // Awakening: rises 16 cm in 4 s (ease in-out) – plays while the monolith door sinks
+            // Awakening: rises to 20 cm in 4 s (ease in-out) – plays while the monolith door sinks
             var awaken = Clip(k_AnimArtifact, "AN_Rysunek_Awakening");
-            LocalPosition(awaken, "Float", Ease(0f, 0.004f, 4f, 0.16f), 4f);
+            LocalPosition(awaken, "Float", Ease(0f, 0.055f, 4f, 0.20f), 4f);
+            LocalEuler(awaken, "Float", AnimationCurve.Constant(0f, 4f, 0f), AnimationCurve.Constant(0f, 4f, 0f), AnimationCurve.Constant(0f, 4f, 0f));
             FinishClip(awaken, false);
 
-            // Awakened: hovers higher with a slower, wider bob (5 s)
+            // Awakened: hovers there, bobbing 6 cm with a wider sway (4 s)
             var awakened = Clip(k_AnimArtifact, "AN_Rysunek_Awakened");
-            LocalPosition(awakened, "Float", Ease(0f, 0.16f, 2.5f, 0.19f, 5f, 0.16f), 5f);
+            LocalPosition(awakened, "Float", Ease(0f, 0.20f, 2f, 0.26f, 4f, 0.20f), 4f);
+            LocalEuler(awakened, "Float", Ease(0f, 3f, 2f, -3f, 4f, 3f), AnimationCurve.Constant(0f, 4f, 0f), Ease(0f, -2f, 2f, 2f, 4f, -2f));
             FinishClip(awakened, true);
 
-            // Spin: one full turn of the engraved ball in 30 s (linear, loops seamlessly 360° = 0°)
+            // Spin: one full turn of the engraved ball in 12 s (linear, loops seamlessly 360° = 0°)
             var spin = Clip(k_AnimArtifact, "AN_Rysunek_Spin");
-            Bind(spin, "Float/Spin", typeof(Transform), "localEulerAnglesRaw.x", AnimationCurve.Constant(0f, 30f, 0f));
-            Bind(spin, "Float/Spin", typeof(Transform), "localEulerAnglesRaw.y", AnimationCurve.Linear(0f, 0f, 30f, 360f));
-            Bind(spin, "Float/Spin", typeof(Transform), "localEulerAnglesRaw.z", AnimationCurve.Constant(0f, 30f, 0f));
+            LocalEuler(spin, "Float/Spin", AnimationCurve.Constant(0f, 12f, 0f), AnimationCurve.Linear(0f, 0f, 12f, 360f), AnimationCurve.Constant(0f, 12f, 0f));
             FinishClip(spin, true);
 
             var ctrl = NewController($"{k_AnimArtifact}/AC_RysunekPosrednika.controller");
@@ -679,6 +760,7 @@ namespace Legacies.EditorSetup
             var dim = new Color(0.015f, 0.02f, 0.03f);
             var ray = k_Knowledge * 2.2f;
             var plate = k_Knowledge * 1.4f;
+            var red = new Color(0.9f, 0.1f, 0.05f);
 
             var progressClips = new AnimationClip[5];
             for (int n = 0; n <= 4; n++)
@@ -695,8 +777,13 @@ namespace Legacies.EditorSetup
                 progressClips[n] = clip;
             }
 
+            // Warning: the whole seal throbs red (0.8 s; the state speed "Urgency" makes it faster towards the end)
+            var warning = Clip(k_AnimSeal, "AN_Seal_Warning");
+            foreach (var part in k_SealParts)
+                EmissionKeys(warning, part, (0f, red * 0.35f), (0.4f, red * 2.2f), (0.8f, red * 0.35f));
+            FinishClip(warning, true);
+
             // Mistake: one flare of blood red (no strobing), then the seal goes dark
-            var red = new Color(0.9f, 0.1f, 0.05f);
             var mistake = Clip(k_AnimSeal, "AN_Seal_Mistake");
             foreach (var part in k_SealParts)
                 EmissionKeys(mistake, part, (0f, red * 1.5f), (0.25f, red * 3f), (1.8f, dim));
@@ -715,6 +802,8 @@ namespace Legacies.EditorSetup
             ctrl.AddParameter("Progress", AnimatorControllerParameterType.Float);
             ctrl.AddParameter("Mistake", AnimatorControllerParameterType.Trigger);
             ctrl.AddParameter("Solved", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter("Warning", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter(new AnimatorControllerParameter { name = "Urgency", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
 
             var sProgress = ctrl.CreateBlendTreeInController("Progress", out var tree, 0);
             tree.blendType = BlendTreeType.Simple1D;
@@ -724,12 +813,18 @@ namespace Legacies.EditorSetup
             foreach (var blend in ctrl.parameters.Where(x => x.name == "Blend").ToArray()) ctrl.RemoveParameter(blend); // added by CreateBlendTreeInController
 
             var sm = ctrl.layers[0].stateMachine;
+            var sWarning = sm.AddState("Warning", new Vector3(550f, -120f));
             var sMistake = sm.AddState("Mistake", new Vector3(550f, 0f));
             var sSolved = sm.AddState("Solved", new Vector3(550f, 120f));
+            sWarning.motion = warning;
+            sWarning.speedParameterActive = true;
+            sWarning.speedParameter = "Urgency";
             sMistake.motion = mistake;
             sSolved.motion = solved;
             sm.defaultState = sProgress;
 
+            Transition(sProgress, sWarning, 0.15f, false).AddCondition(AnimatorConditionMode.If, 0f, "Warning");
+            Transition(sWarning, sProgress, 0.4f, false).AddCondition(AnimatorConditionMode.IfNot, 0f, "Warning");
             var any = sm.AddAnyStateTransition(sMistake);
             any.hasExitTime = false;
             any.hasFixedDuration = true;
@@ -743,7 +838,47 @@ namespace Legacies.EditorSetup
             return ctrl;
         }
 
-        // ================================================================== scene: sockets, trap, door
+        /// <summary>
+        /// AC_Fire – on every fire light. The clips animate FireFlicker's multipliers (path "" = the light itself), so one
+        /// controller fits torches and braziers of every size and brightness.
+        /// </summary>
+        static AnimatorController CreateFireController()
+        {
+            var t = typeof(FireFlicker);
+
+            // Burn: ±8 % light (as Sprint 3), the flame stretches and squats, sways a little; irregular keys = no visible beat
+            var burn = Clip(k_AnimFire, "AN_Fire_Burn");
+            Bind(burn, "", t, "flicker", Organic(0f, 1f, 0.25f, 0.94f, 0.5f, 1.05f, 0.8f, 0.97f, 1.1f, 1.08f, 1.4f, 0.92f, 1.75f, 1.03f,
+                                                  2.1f, 0.95f, 2.45f, 1.06f, 2.75f, 0.97f, 3f, 1f));
+            Bind(burn, "", t, "height", Organic(0f, 1f, 0.3f, 1.07f, 0.7f, 0.95f, 1.0f, 1.04f, 1.5f, 0.93f, 1.9f, 1.06f, 2.4f, 0.97f, 3f, 1f));
+            Bind(burn, "", t, "lean", Organic(0f, 0f, 0.8f, 3f, 1.6f, -2f, 2.3f, 2.5f, 3f, 0f));
+            Bind(burn, "", t, "drift", Organic(0f, 0f, 1f, 0.25f, 2f, -0.2f, 3f, 0f));
+            FinishClip(burn, true);
+
+            // Gust: the flame ducks and bends away from the door (28°), flares up, wavers and settles in 2.6 s.
+            // The light dips to 55 % and rises to 130 % – a few slow waves, nowhere near a strobe.
+            var gust = Clip(k_AnimFire, "AN_Fire_Gust");
+            Bind(gust, "", t, "flicker", Organic(0f, 1f, 0.15f, 0.55f, 0.35f, 1.3f, 0.6f, 0.7f, 0.9f, 1.18f, 1.3f, 0.85f, 1.8f, 1.07f, 2.6f, 1f));
+            Bind(gust, "", t, "height", Organic(0f, 1f, 0.15f, 0.6f, 0.4f, 1.25f, 0.8f, 0.85f, 1.3f, 1.1f, 2.6f, 1f));
+            Bind(gust, "", t, "lean", Organic(0f, 0f, 0.2f, 28f, 0.6f, 12f, 1.0f, 20f, 1.6f, 6f, 2.6f, 0f));
+            Bind(gust, "", t, "drift", Organic(0f, 0f, 0.2f, 1f, 0.8f, 0.4f, 1.4f, 0.7f, 2.6f, 0f));
+            FinishClip(gust, false);
+
+            var ctrl = NewController($"{k_AnimFire}/AC_Fire.controller");
+            ctrl.AddParameter("Gust", AnimatorControllerParameterType.Trigger);
+            var sm = ctrl.layers[0].stateMachine;
+            var sBurn = sm.AddState("Burn", new Vector3(300f, 0f));
+            var sGust = sm.AddState("Gust", new Vector3(300f, 120f));
+            sBurn.motion = burn;
+            sGust.motion = gust;
+            sm.defaultState = sBurn;
+            Transition(sBurn, sGust, 0.12f, false).AddCondition(AnimatorConditionMode.If, 0f, "Gust");
+            Transition(sGust, sBurn, 0.4f, true);
+            EditorUtility.SetDirty(ctrl);
+            return ctrl;
+        }
+
+        // ================================================================== scene: sockets, trap, door, HUD
 
         static int SetupSockets(PuzzleController puzzle, FxAssets a)
         {
@@ -768,18 +903,19 @@ namespace Legacies.EditorSetup
                 fb.beckonFx = PlaceFx(a.socketBeckon, t, plate, Quaternion.identity);
                 fb.acceptFx = PlaceFx(a.socketAccept, t, plate, Quaternion.identity);
                 fb.rejectFx = PlaceFx(a.socketReject, t, plate, Quaternion.identity);
+                fb.settleFx = PlaceFx(a.socketSettle, t, plate, Quaternion.identity);
                 EditorUtility.SetDirty(fb);
                 n++;
             }
+            if (puzzle.graceSeconds <= 0f) puzzle.graceSeconds = 4f;
+            EditorUtility.SetDirty(puzzle);
             return n;
         }
 
-        static int SetupDartTrap(PuzzleController puzzle, DartTrap trap, FxAssets a)
+        /// <summary>One ParticleFeedback under the trap that plays the same effect at all 12 slits at once.</summary>
+        static ParticleFeedback SlitGroup(DartTrap trap, Transform slotsParent, DartSlot[] slots, ParticleFeedback prefab, string groupName)
         {
-            if (trap == null) return 0;
-            var slots = trap.slots != null && trap.slots.Length > 0 ? trap.slots : trap.GetComponentsInChildren<DartSlot>(true);
-            var parent = slots.Length > 0 && slots[0] != null ? slots[0].transform.parent : trap.transform; // DartSlots group – unscaled
-            foreach (var old in parent.Cast<Transform>().Where(c => c.name.StartsWith(a.dartDust.name)).ToArray()) Object.DestroyImmediate(old.gameObject);
+            foreach (var old in slotsParent.Cast<Transform>().Where(c => c.name.StartsWith(prefab.name)).ToArray()) Object.DestroyImmediate(old.gameObject);
             var systems = new List<ParticleSystem>();
             int i = 0;
             foreach (var slot in slots)
@@ -787,26 +923,39 @@ namespace Legacies.EditorSetup
                 if (slot == null) continue;
                 var from = slot.spawnPoint != null ? slot.spawnPoint : slot.transform;
                 // the slot box itself is scaled (3 × 6 × 32 cm) – so the effect hangs from the group, not from the slot
-                var fx = PlaceFx(a.dartDust, parent, from.position, from.rotation);
-                fx.name = $"FX_DartSlitDust_{i++:00}";
+                var fx = PlaceFx(prefab, slotsParent, from.position, from.rotation);
+                fx.name = $"{prefab.name}_{i++:00}";
                 systems.AddRange(fx.GetComponentsInChildren<ParticleSystem>(true));
             }
 
-            // One ParticleFeedback that plays every slit at once
-            var allT = trap.transform.Find("FX_DartTrapDust");
-            if (allT == null)
+            var groupT = trap.transform.Find(groupName);
+            if (groupT == null)
             {
-                allT = new GameObject("FX_DartTrapDust").transform;
-                allT.SetParent(trap.transform, false);
+                groupT = new GameObject(groupName).transform;
+                groupT.SetParent(trap.transform, false);
             }
-            var all = allT.GetComponent<ParticleFeedback>();
-            if (all == null) all = allT.gameObject.AddComponent<ParticleFeedback>();
-            all.systems = systems.ToArray();
-            EditorUtility.SetDirty(all);
+            var group = groupT.GetComponent<ParticleFeedback>();
+            if (group == null) group = groupT.gameObject.AddComponent<ParticleFeedback>();
+            group.systems = systems.ToArray();
+            EditorUtility.SetDirty(group);
+            return group;
+        }
 
-            UnityEventTools.AddPersistentListener(puzzle.onMistake, new UnityAction(all.Play));
+        static int SetupDartTrap(PuzzleController puzzle, DartTrap trap, FxAssets a)
+        {
+            if (trap == null) return 0;
+            var slots = trap.slots != null && trap.slots.Length > 0 ? trap.slots : trap.GetComponentsInChildren<DartSlot>(true);
+            var parent = slots.Length > 0 && slots[0] != null ? slots[0].transform.parent : trap.transform; // DartSlots group – unscaled
+
+            var dust = SlitGroup(trap, parent, slots, a.dartDust, "FX_DartTrapDust");
+            var stirring = SlitGroup(trap, parent, slots, a.dartWarning, "FX_DartTrapWarning");
+
+            UnityEventTools.AddPersistentListener(puzzle.onMistake, new UnityAction(stirring.Stop));
+            UnityEventTools.AddPersistentListener(puzzle.onMistake, new UnityAction(dust.Play));
+            UnityEventTools.AddPersistentListener(puzzle.onWarning, new UnityAction(stirring.Play));
+            UnityEventTools.AddPersistentListener(puzzle.onWarningCleared, new UnityAction(stirring.Stop));
             EditorUtility.SetDirty(puzzle);
-            return systems.Count;
+            return dust.systems.Length;
         }
 
         static void SetupDoor(MonolithDoor door, FxAssets a)
@@ -816,9 +965,18 @@ namespace Legacies.EditorSetup
             // falls from the lintel's lower edge (top of the 4 m opening), just in front of the slab's face
             var pos = new Vector3(b.center.x, 4.0f - 0.02f, b.min.z - 0.12f);
             var fx = PlaceFx(a.doorSandfall, door.transform, pos, Quaternion.identity);
-
             UnityEventTools.AddPersistentListener(door.onOpening, new UnityAction(fx.Play));
             EditorUtility.SetDirty(door);
+        }
+
+        /// <summary>The red notification of the grace period (Sprint 5 HUD).</summary>
+        static void SetupWarningHud(PuzzleController puzzle)
+        {
+            var hud = Object.FindFirstObjectByType<ObjectiveHud>(FindObjectsInactive.Include);
+            if (hud == null) return;
+            UnityEventTools.AddPersistentListener(puzzle.onWarning, new UnityAction(hud.OnPuzzleWarning));
+            UnityEventTools.AddPersistentListener(puzzle.onWarningCleared, new UnityAction(hud.OnPuzzleWarningCleared));
+            EditorUtility.SetDirty(puzzle);
         }
 
         static bool SetupSeal(PuzzleController puzzle, MonolithDoor door, FxAssets a)
@@ -850,6 +1008,52 @@ namespace Legacies.EditorSetup
             return found == k_SealParts.Length;
         }
 
+        // ================================================================== scene: fires
+
+        static int SetupFires(MonolithDoor door, FxAssets a)
+        {
+            var fires = new List<FireFlicker>();
+            foreach (var light in Object.FindObjectsByType<Light>(FindObjectsInactive.Include))
+            {
+                if (light.type != LightType.Point || light.name.Contains("Candle")) continue; // the stele's candles gutter on their own
+                var pulse = light.GetComponent<LightPulse>();
+                var existing = light.GetComponent<FireFlicker>();
+                if (existing == null && (pulse == null || pulse.mode != LightPulse.Mode.Flicker)) continue; // not a fire (e.g. Artifact_Glow)
+                if (pulse != null) Object.DestroyImmediate(pulse);
+
+                var fire = existing != null ? existing : light.gameObject.AddComponent<FireFlicker>();
+                var animator = light.GetComponent<Animator>();
+                if (animator == null) animator = light.gameObject.AddComponent<Animator>();
+                animator.runtimeAnimatorController = a.fireController;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate; // no renderer on the light – would count as "invisible"
+
+                // "Torch_W_Light" ↔ the prop "Torch_W" with its Flame_Placeholder
+                string propName = light.name.EndsWith("_Light") ? light.name.Substring(0, light.name.Length - "_Light".Length) : light.name;
+                var prop = FindByName(propName);
+                var flame = prop != null ? prop.Find("Flame_Placeholder") : null;
+                if (flame != null)
+                {
+                    // static batching would freeze the mesh – keep only the GI flags
+                    var flags = GameObjectUtility.GetStaticEditorFlags(flame.gameObject) & ~StaticEditorFlags.BatchingStatic;
+                    GameObjectUtility.SetStaticEditorFlags(flame.gameObject, flags);
+                }
+                fire.flame = flame;
+                EditorUtility.SetDirty(fire);
+                EditorUtility.SetDirty(animator);
+                fires.Add(fire);
+            }
+
+            var gust = door.GetComponent<AirGust>();
+            if (gust == null) gust = door.gameObject.AddComponent<AirGust>();
+            gust.origin = door.slab != null ? door.slab : door.transform;
+            gust.fires = fires.ToArray();
+            EditorUtility.SetDirty(gust);
+            UnityEventTools.AddPersistentListener(door.onOpening, new UnityAction(gust.Blow));
+            EditorUtility.SetDirty(door);
+            return fires.Count;
+        }
+
         // ================================================================== scene: Rysunek Pośrednika
 
         static Transform FindByName(string name) =>
@@ -870,7 +1074,7 @@ namespace Legacies.EditorSetup
             var artifact = FindByName(ArtifactName);
             if (artifact == null) { SetupState.Log("Sprint 6: Artifact_RysunekPosrednika not found.", true); return false; }
 
-            // Pedestal_Altar / Artifact_Levitation (Animator) / Float (bob, rise) / Spin (turn) / Artifact
+            // Pedestal_Altar / Artifact_Levitation (Animator) / Float (bob, rise, sway) / Spin (turn) / Artifact
             Transform lev;
             if (artifact.parent != null && artifact.parent.name == "Spin" && artifact.parent.parent != null && artifact.parent.parent.parent != null &&
                 artifact.parent.parent.parent.name == LevitationName)
@@ -911,6 +1115,7 @@ namespace Legacies.EditorSetup
             var levitation = lev.GetComponent<ArtifactLevitation>();
             if (levitation == null) levitation = lev.gameObject.AddComponent<ArtifactLevitation>();
             levitation.artifact = grab;
+            levitation.awakenedSpinSpeed = 1.8f;
             float ballRadius = 0.5f * artifact.lossyScale.y;
             levitation.auraFx = PlaceFx(a.artifactAura, floatT, floatT.position, Quaternion.identity);
             levitation.awakenFx = PlaceFx(a.artifactAwaken, lev, lev.position + Vector3.down * ballRadius, Quaternion.identity);
@@ -922,93 +1127,6 @@ namespace Legacies.EditorSetup
             EditorUtility.SetDirty(door);
             return grab != null;
         }
-
-        // ================================================================== scene: Djed of Return
-
-        static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Material mat)
-        {
-            var go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localScale = scale;
-            Object.DestroyImmediate(go.GetComponent<Collider>());
-            var r = go.GetComponent<Renderer>();
-            r.sharedMaterial = mat;
-            r.shadowCastingMode = ShadowCastingMode.On;
-            GameObjectUtility.SetStaticEditorFlags(go, 0);
-            return go;
-        }
-
-        static bool SetupDjed(PuzzleController puzzle, FxAssets a)
-        {
-            var sockets = puzzle.GetComponentsInChildren<AmuletSocket>(true);
-            if (sockets.Length == 0) return false;
-            var altar = sockets[0].transform.parent != null && sockets[0].transform.parent.parent != null ? sockets[0].transform.parent.parent : puzzle.transform;
-            var dais = altar.Find("Altar_Dais");
-            float daisTop = dais != null ? dais.GetComponent<Renderer>().bounds.max.y : 0.15f;
-            float z = sockets.Average(s => s.transform.position.z);
-            float x = sockets.Average(s => s.transform.position.x);
-
-            var old = altar.Find(DjedName);
-            if (old != null) Object.DestroyImmediate(old.gameObject);
-
-            // Root on the dais, between the 2nd and 3rd socket – in the middle of the altar, below the seal of the door
-            var root = new GameObject(DjedName);
-            root.transform.SetParent(altar, true);
-            root.transform.position = new Vector3(x, daisTop, z);
-            GameObjectUtility.SetStaticEditorFlags(root, 0);
-
-            Prim(PrimitiveType.Cube, "Hinge_Block", root.transform, new Vector3(0f, 0.05f, 0f), new Vector3(0.34f, 0.1f, 0.2f), a.djed);
-            Prim(PrimitiveType.Cylinder, "Hinge_Axle", root.transform, new Vector3(0f, 0.1f, 0f), new Vector3(0.05f, 0.19f, 0.05f), a.djed)
-                .transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
-
-            // The Djed pillar (handle): shaft, four capital bands, crown – upright along +Y of the pivot
-            var pivot = new GameObject("Pivot").transform;
-            pivot.SetParent(root.transform, false);
-            pivot.localPosition = new Vector3(0f, 0.1f, 0f);
-            GameObjectUtility.SetStaticEditorFlags(pivot.gameObject, 0);
-            Prim(PrimitiveType.Cylinder, "Shaft", pivot, new Vector3(0f, 0.45f, 0f), new Vector3(0.1f, 0.45f, 0.1f), a.djed);
-            for (int i = 0; i < 4; i++)
-                Prim(PrimitiveType.Cylinder, $"Capital_Band_{i}", pivot, new Vector3(0f, 0.66f + i * 0.06f, 0f), new Vector3(0.22f, 0.0175f, 0.22f), a.djed);
-            Prim(PrimitiveType.Cylinder, "Crown", pivot, new Vector3(0f, 0.9f, 0f), new Vector3(0.16f, 0.025f, 0.16f), a.djed);
-            var col = pivot.gameObject.AddComponent<BoxCollider>();
-            col.center = new Vector3(0f, 0.47f, 0f);
-            col.size = new Vector3(0.24f, 0.95f, 0.24f);
-
-            var body = root.AddComponent<Rigidbody>();
-            body.isKinematic = true;
-            body.useGravity = false;
-
-            var lever = root.AddComponent<RitualLever>();
-            lever.handle = pivot;
-            lever.restAngle = -55f;   // leans towards the player (−Z), its crown at about hand height
-            lever.raisedAngle = 0f;
-            lever.interactionLayers = InteractionLayerMaskDefault();
-            pivot.localRotation = Quaternion.AngleAxis(lever.restAngle, Vector3.right);
-
-            var hl = root.AddComponent<HoverHighlight>();
-            hl.renderers = pivot.GetComponentsInChildren<Renderer>(true);
-            hl.emissionBoost = 1f;
-            hl.addColor = k_Gold;
-            hl.addIntensity = 0.9f;
-
-            var recall = puzzle.GetComponent<AmuletRecall>();
-            if (recall == null) recall = puzzle.gameObject.AddComponent<AmuletRecall>();
-            recall.puzzle = puzzle;
-            recall.vanishFxPrefab = a.recallVanish;
-            recall.appearFxPrefab = a.recallAppear;
-
-            UnityEventTools.AddPersistentListener(lever.onRaised, new UnityAction(recall.Recall));
-            UnityEventTools.AddPersistentListener(puzzle.onSolved, new UnityAction(lever.RaiseAndLock));
-            EditorUtility.SetDirty(lever);
-            EditorUtility.SetDirty(recall);
-            EditorUtility.SetDirty(puzzle);
-            return true;
-        }
-
-        static UnityEngine.XR.Interaction.Toolkit.InteractionLayerMask InteractionLayerMaskDefault() =>
-            UnityEngine.XR.Interaction.Toolkit.InteractionLayerMask.GetMask("Default");
 
         // ================================================================== amulets: precise grab
 
@@ -1030,6 +1148,114 @@ namespace Legacies.EditorSetup
             return n;
         }
 
+        // ================================================================== ending
+
+        static TextMeshProUGUI EndLabel(string name, Transform parent, string keyOrText, TMP_FontAsset font, Material mat, float size,
+                                        Color color, float y, float height, float spacing)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = k_UILayer;
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchoredPosition = new Vector2(0f, y);
+            rt.sizeDelta = new Vector2(1500f, height);
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            if (font != null) tmp.font = font;
+            if (mat != null) tmp.fontSharedMaterial = mat;
+            bool isKey = Localization.Has(keyOrText);
+            tmp.text = isKey ? Localization.Get(keyOrText, Language.English) : keyOrText;
+            tmp.fontSize = size;
+            tmp.color = color;
+            tmp.characterSpacing = spacing;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.textWrappingMode = TextWrappingModes.Normal;
+            tmp.overflowMode = TextOverflowModes.Overflow;
+            tmp.raycastTarget = false;
+            if (isKey) go.AddComponent<LocalizedText>().key = keyOrText;
+            return tmp;
+        }
+
+        static bool SetupEnding(FxAssets a)
+        {
+            var gsm = Object.FindFirstObjectByType<GameStateManager>(FindObjectsInactive.Include);
+            var cam = Camera.main != null ? Camera.main : Object.FindFirstObjectByType<Camera>(FindObjectsInactive.Include);
+            if (gsm == null || cam == null) { SetupState.Log("Sprint 6: GameStateManager or Main Camera not found – ending skipped.", true); return false; }
+
+            var interfaceRoot = FindByName("Interface");
+            var parent = interfaceRoot != null ? interfaceRoot : gsm.transform.parent;
+            var old = parent != null ? parent.Find("Ending") : null;
+            if (old != null) Object.DestroyImmediate(old.gameObject);
+            var oldFade = cam.transform.Find("EndingFade");
+            if (oldFade != null) Object.DestroyImmediate(oldFade.gameObject);
+
+            var root = new GameObject("Ending");
+            root.transform.SetParent(parent, false);
+            var ending = root.AddComponent<EndingSequence>();
+            ending.viewCamera = cam;
+            ending.titleLayer = k_UILayer;
+
+            // Fade: an inside-out sphere 30 cm around the eyes, drawn last and over everything
+            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            sphere.name = "EndingFade";
+            Object.DestroyImmediate(sphere.GetComponent<Collider>());
+            sphere.transform.SetParent(cam.transform, false);
+            sphere.transform.localPosition = Vector3.zero;
+            sphere.transform.localScale = Vector3.one * 0.6f;
+            var sr = sphere.GetComponent<MeshRenderer>();
+            sr.sharedMaterial = a.screenFade;
+            sr.shadowCastingMode = ShadowCastingMode.Off;
+            sr.receiveShadows = false;
+            sr.lightProbeUsage = LightProbeUsage.Off;
+            sr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            sr.enabled = false;
+            GameObjectUtility.SetStaticEditorFlags(sphere, 0);
+            ending.fadeSphere = sr;
+
+            // Title in the void: world-space canvas 1600 × 900 units × 0.0012 = 1.9 × 1.1 m (placed at 2.4 m when shown)
+            var canvasGo = new GameObject("EndingTitle", typeof(RectTransform));
+            canvasGo.layer = k_UILayer;
+            canvasGo.transform.SetParent(root.transform, false);
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = cam;
+            var crt = (RectTransform)canvasGo.transform;
+            crt.sizeDelta = new Vector2(1600f, 900f);
+            crt.localScale = Vector3.one * 0.0012f;
+            var group = canvasGo.AddComponent<CanvasGroup>();
+            group.alpha = 0f;
+            group.interactable = false;
+            group.blocksRaycasts = false;
+
+            var titleFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>($"{k_Fonts}/Cinzel SemiBold SDF.asset");
+            var italicFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>($"{k_Fonts}/Cormorant Garamond Medium Italic SDF.asset");
+            var glyphFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>($"{k_Fonts}/Legacies Hieroglyphs SDF.asset");
+            var titleHalo = AssetDatabase.LoadAssetAtPath<Material>($"{k_UIMat}/MT_CinzelSemiBoldSDF_Halo.mat");
+            var glyphHalo = AssetDatabase.LoadAssetAtPath<Material>($"{k_UIMat}/MT_LegaciesHieroglyphsSDF_Halo.mat");
+            string ornament = string.Join("  ", new[] { 0xE005, 0xE006, 0xE007, 0xE006, 0xE005 }.Select(char.ConvertFromUtf32)); // Eye · ankh · scarab
+            string gods = string.Join("   ", new[] { 0xE000, 0xE001, 0xE002, 0xE003 }.Select(char.ConvertFromUtf32));             // the four gods
+
+            if (glyphFont != null) EndLabel("Ornament", canvasGo.transform, ornament, glyphFont, glyphHalo, 64, new Color(0.55f, 0.75f, 1f), 300f, 90f, 0f);
+            EndLabel("Title", canvasGo.transform, "LEGACIES", titleFont, titleHalo, 170, k_TitleGold, 160f, 190f, 12f);
+            EndLabel("Title2", canvasGo.transform, "OF THE SAND", titleFont, titleHalo, 86, k_TitleGold, 30f, 110f, 18f);
+            EndLabel("Subtitle", canvasGo.transform, "end.subtitle", italicFont, null, 56, k_SandLight, -100f, 90f, 0f);
+            if (glyphFont != null) EndLabel("Gods", canvasGo.transform, gods, glyphFont, glyphHalo, 54, new Color(0.55f, 0.75f, 1f, 0.85f), -210f, 80f, 0f);
+            EndLabel("Thanks", canvasGo.transform, "end.thanks", titleFont, null, 34, A(k_SandLight, 0.7f), -320f, 60f, 10f);
+
+            ending.titleCanvas = canvas;
+            ending.titleGroup = group;
+            canvasGo.SetActive(false);
+            EditorUtility.SetDirty(ending);
+
+            for (int i = gsm.onGameCompleted.GetPersistentEventCount() - 1; i >= 0; i--)
+            {
+                var t = gsm.onGameCompleted.GetPersistentTarget(i);
+                if (t == null || t is EndingSequence) UnityEventTools.RemovePersistentListener(gsm.onGameCompleted, i);
+            }
+            UnityEventTools.AddPersistentListener(gsm.onGameCompleted, new UnityAction(ending.Play));
+            EditorUtility.SetDirty(gsm);
+            return a.screenFade != null && a.screenFade.shader != null && a.screenFade.shader.name == "Legacies/ScreenFade";
+        }
+
         // ================================================================== helpers
 
         /// <summary>Removes persistent listeners of this builder (and broken ones) so a re-run does not duplicate them.</summary>
@@ -1039,9 +1265,16 @@ namespace Legacies.EditorSetup
             for (int i = ev.GetPersistentEventCount() - 1; i >= 0; i--)
             {
                 var t = ev.GetPersistentTarget(i);
-                if (t == null || t is ParticleFeedback || t is ArtifactLevitation || t is RitualLever || t is AmuletRecall)
+                if (t == null || t is ParticleFeedback || t is ArtifactLevitation || t is AirGust)
                     UnityEventTools.RemovePersistentListener(ev, i);
             }
+        }
+
+        /// <summary>Events owned entirely by Sprint 6 (onWarning / onWarningCleared): rebuilt from scratch.</summary>
+        static void Clear(UnityEventBase ev)
+        {
+            if (ev == null) return;
+            for (int i = ev.GetPersistentEventCount() - 1; i >= 0; i--) UnityEventTools.RemovePersistentListener(ev, i);
         }
 
         static bool HasListener(UnityEventBase ev, Type targetType, string method)
@@ -1075,17 +1308,22 @@ namespace Legacies.EditorSetup
             // Animation
             var seal = door.slab != null ? door.slab.GetComponent<Animator>() : null;
             var sealCtrl = seal != null ? seal.runtimeAnimatorController as AnimatorController : null;
-            Check(sealCtrl != null && sealCtrl.layers[0].stateMachine.states.Length == 3 && sealCtrl.parameters.Length == 3,
-                  "Seal of the Covenant: Animator with AC_CovenantSeal (Progress blend tree, Mistake, Solved; 3 parameters)");
-            Check(door.slab != null && door.slab.GetComponent<CovenantSealAnimator>() != null, "Seal: CovenantSealAnimator drives Progress / Mistake / Solved");
+            Check(sealCtrl != null && sealCtrl.layers[0].stateMachine.states.Length == 4 && sealCtrl.parameters.Length == 5,
+                  "Seal of the Covenant: AC_CovenantSeal (Progress blend tree, Warning, Mistake, Solved; 5 parameters)");
+            Check(door.slab != null && door.slab.GetComponent<CovenantSealAnimator>() != null, "Seal: CovenantSealAnimator drives the parameters");
             var lev = FindByName(LevitationName);
             var levAnim = lev != null ? lev.GetComponent<Animator>() : null;
             var levCtrl = levAnim != null ? levAnim.runtimeAnimatorController as AnimatorController : null;
             Check(levCtrl != null && levCtrl.layers.Length == 2 && levCtrl.layers[0].stateMachine.states.Length == 3,
-                  "Rysunek Pośrednika: Animator with AC_RysunekPosrednika (Float: Dormant/Awakening/Awakened + Spin layer)");
+                  "Rysunek Pośrednika: AC_RysunekPosrednika (Float: Dormant/Awakening/Awakened + Spin layer)");
             var art = FindByName(ArtifactName);
             Check(art != null && lev != null && art.IsChildOf(lev), "Rysunek Pośrednika sits under Artifact_Levitation/Float/Spin");
             Check(HasListener(door.onOpening, typeof(ArtifactLevitation), nameof(ArtifactLevitation.Awaken)), "MonolithDoor.onOpening → ArtifactLevitation.Awaken");
+            var fires = Object.FindObjectsByType<FireFlicker>(FindObjectsInactive.Include);
+            Check(fires.Length >= 8 && fires.All(f => { var an = f.GetComponent<Animator>(); return an != null && an.runtimeAnimatorController != null && f.GetComponent<LightPulse>() == null; }),
+                  $"{fires.Length} fire lights animated by AC_Fire (LightPulse removed)");
+            Check(fires.Count(f => f.flame != null) >= fires.Length - 1, $"{fires.Count(f => f.flame != null)}/{fires.Length} fires drive their flame mesh");
+            Check(HasListener(door.onOpening, typeof(AirGust), nameof(AirGust.Blow)), "MonolithDoor.onOpening → AirGust.Blow (the fires waver)");
 
             // Particles
             var allFx = Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include);
@@ -1095,26 +1333,32 @@ namespace Legacies.EditorSetup
             Check(allFx.All(p => p.GetComponent<ParticleSystemRenderer>().maxParticleSize <= 0.25f), "particles never cover more than 25 % of the view (VR comfort)");
             Check(allFx.All(p => p.main.maxParticles <= 200), "particle counts capped (≤ 200 per system)");
             Check(HasListener(puzzle.onMistake, typeof(ParticleFeedback), nameof(ParticleFeedback.Play)), "PuzzleController.onMistake → dart slit sand");
+            Check(HasListener(puzzle.onWarning, typeof(ParticleFeedback), nameof(ParticleFeedback.Play)), "PuzzleController.onWarning → sand stirs in the dart slits");
             Check(HasListener(door.onOpening, typeof(ParticleFeedback), nameof(ParticleFeedback.Play)), "MonolithDoor.onOpening → sandfall");
 
             // Interaction
             var sockets = puzzle.GetComponentsInChildren<AmuletSocket>(true);
             Check(sockets.Length == 4 && sockets.All(s => s.GetComponent<AmuletOnlyFilter>() != null), "4 sockets with AmuletOnlyFilter");
-            Check(sockets.All(s => { var f = s.GetComponent<SocketFeedback>(); return f != null && f.acceptFx != null && f.rejectFx != null && f.beckonFx != null; }),
-                  "sockets: SocketFeedback with beckon / accept / reject effects");
+            Check(sockets.All(s => { var f = s.GetComponent<SocketFeedback>(); return f != null && f.acceptFx != null && f.rejectFx != null && f.beckonFx != null && f.settleFx != null; }),
+                  "sockets: SocketFeedback with beckon / accept / reject / settle effects");
             Check(sockets.All(s => { var x = s.GetComponent<XRSocketInteractor>(); return x.showInteractableHoverMeshes && x.interactableHoverMeshMaterial != null; }),
                   "sockets show the ghost of the amulet (hover meshes)");
-            var lever = Object.FindFirstObjectByType<RitualLever>(FindObjectsInactive.Include);
-            Check(lever != null && lever.handle != null && lever.colliders.Count + lever.GetComponentsInChildren<Collider>(true).Length > 0, "Djed of Return: RitualLever with a handle and a collider");
-            Check(lever != null && HasListener(lever.onRaised, typeof(AmuletRecall), nameof(AmuletRecall.Recall)), "Djed.onRaised → AmuletRecall.Recall");
-            Check(HasListener(puzzle.onSolved, typeof(RitualLever), nameof(RitualLever.RaiseAndLock)), "PuzzleController.onSolved → Djed stands by itself");
+            Check(puzzle.graceSeconds >= 3f && puzzle.graceSeconds <= 5f, $"grace period for a wrong god: {puzzle.graceSeconds:0.#} s (Pharaoh's seal: none)");
+            Check(HasListener(puzzle.onWarning, typeof(ObjectiveHud), nameof(ObjectiveHud.OnPuzzleWarning)), "PuzzleController.onWarning → red HUD notification");
+            Check(FindByName("Djed_OfReturn") == null && AssetDatabase.LoadMainAssetAtPath(k_Obsolete[0]) == null, "the Djed of Return lever is removed");
             var amulets = Object.FindObjectsByType<Amulet>(FindObjectsInactive.Include);
             Check(amulets.Length > 0 && amulets.All(m => m.Grab != null ? m.Grab.useDynamicAttach : m.GetComponent<XRGrabInteractable>().useDynamicAttach),
                   "amulets use dynamic attach (precise grab)");
 
+            // Ending
+            var ending = Object.FindFirstObjectByType<EndingSequence>(FindObjectsInactive.Include);
+            var gsm = Object.FindFirstObjectByType<GameStateManager>(FindObjectsInactive.Include);
+            Check(ending != null && ending.fadeSphere != null && ending.titleCanvas != null && ending.fadeSphere.sharedMaterial != null &&
+                  ending.fadeSphere.sharedMaterial.shader.name == "Legacies/ScreenFade", "ending: fade sphere (Legacies/ScreenFade) + title canvas");
+            Check(gsm != null && HasListener(gsm.onGameCompleted, typeof(EndingSequence), nameof(EndingSequence.Play)), "GameStateManager.onGameCompleted → EndingSequence.Play");
+
             // Lighting stays valid
             var added = new List<GameObject>();
-            if (lever != null) added.AddRange(lever.GetComponentsInChildren<Transform>(true).Select(t => t.gameObject));
             if (lev != null) added.AddRange(lev.GetComponentsInChildren<Transform>(true).Select(t => t.gameObject));
             added.AddRange(allFx.Select(p => p.gameObject));
             Check(added.Where(g => g.GetComponent<Light>() == null).All(g => GameObjectUtility.GetStaticEditorFlags(g) == 0), "nothing added in Sprint 6 is static (no re-bake needed)");
@@ -1125,50 +1369,56 @@ namespace Legacies.EditorSetup
 
         static string Mark(bool ok) => ok ? "✔" : "✖";
 
-        static Vector3 s_SobekHome;
+        static AmuletSocket SocketOf(GodSymbol god) =>
+            Object.FindObjectsByType<AmuletSocket>(FindObjectsInactive.Exclude).FirstOrDefault(s => s.expected == god);
 
-        /// <summary>Step 1: knock Sobek's amulet off its table and raise the Djed → recall.</summary>
-        public static void SelfTestRaiseDjed(Action<string> log)
+        static Amulet AmuletOf(GodSymbol god) =>
+            Object.FindObjectsByType<Amulet>(FindObjectsInactive.Exclude).FirstOrDefault(m => m.symbol == god);
+
+        /// <summary>Step 1: Sekhmet laid into Sobek's socket → the gods grow restless (grace period, no darts yet).</summary>
+        public static void SelfTestWarningStart(Action<string> log)
         {
-            var lever = Object.FindFirstObjectByType<RitualLever>();
-            var recall = Object.FindFirstObjectByType<AmuletRecall>();
-            var sobek = Object.FindObjectsByType<Amulet>(FindObjectsInactive.Exclude).FirstOrDefault(m => m.symbol == GodSymbol.Sobek);
-            if (lever == null || recall == null || sobek == null) { log("#INFO SELFTEST ✖ Sprint 6: Djed of Return / AmuletRecall / Sobek amulet not found"); return; }
-            s_SobekHome = sobek.transform.position;
-            var lost = new Vector3(-3.6f, 0.3f, 9.5f); // dropped behind a column
-            var rb = sobek.GetComponent<Rigidbody>();
-            if (rb != null) { rb.position = lost; rb.linearVelocity = Vector3.zero; }
-            sobek.transform.position = lost;
-            recall.Recall();          // the recall itself (deterministic timing)
-            lever.RaiseAutomatically(); // and the lever animation (its onRaised recall is ignored while busy / nothing is away)
-            log("#INFO SELFTEST step 1b (Sprint 6): Sobek's amulet dropped behind a column, the Djed of Return is raised");
+            var socket = SocketOf(GodSymbol.Sobek);
+            var sekhmet = AmuletOf(GodSymbol.Sekhmet);
+            if (socket == null || sekhmet == null || socket.Socket == null) { log("#INFO SELFTEST ✖ Sprint 6: Sobek's socket / Sekhmet's amulet not found"); return; }
+            socket.Socket.interactionManager.SelectEnter((IXRSelectInteractor)socket.Socket, (IXRSelectInteractable)sekhmet.Grab);
+            var puzzle = Object.FindFirstObjectByType<PuzzleController>();
+            log($"#INFO SELFTEST {Mark(puzzle != null && puzzle.IsWarning && puzzle.MistakeCount == 0)} Sprint 6: Sekhmet in Sobek's socket → warning, " +
+                $"{puzzle?.graceSeconds:0.#} s of grace, no darts yet");
         }
 
-        /// <summary>Step 2 (before the wrong amulet): the recall brought Sobek home.</summary>
-        public static void SelfTestAfterRecall(Action<string> log)
+        /// <summary>Step 2 (0.7 s later): the player takes Sekhmet back → warning cleared, still no mistake.</summary>
+        public static void SelfTestWarningClear(Action<string> log)
         {
-            var recall = Object.FindFirstObjectByType<AmuletRecall>();
-            var sobek = Object.FindObjectsByType<Amulet>(FindObjectsInactive.Exclude).FirstOrDefault(m => m.symbol == GodSymbol.Sobek);
-            float off = sobek != null ? Vector3.Distance(sobek.transform.position, s_SobekHome) : 99f;
-            log($"#INFO SELFTEST {Mark(recall != null && recall.RecallCount >= 1 && recall.TotalMoved >= 1 && off < 0.05f)} Sprint 6: the Djed recalled the lost amulet " +
-                $"to its table (recalls {recall?.RecallCount}, amulets moved {recall?.TotalMoved}, {off * 100f:0.0} cm from home)");
+            var puzzle = Object.FindFirstObjectByType<PuzzleController>();
+            var socket = SocketOf(GodSymbol.Sobek);
+            var sekhmet = AmuletOf(GodSymbol.Sekhmet);
+            if (puzzle == null || socket == null || sekhmet == null) return;
+            bool stillWarning = puzzle.IsWarning;
+            if (socket.Socket.hasSelection)
+                socket.Socket.interactionManager.SelectExit((IXRSelectInteractor)socket.Socket, socket.Socket.firstInteractableSelected);
+            sekhmet.ReturnHome();
+            log($"#INFO SELFTEST {Mark(stillWarning && !puzzle.IsWarning && puzzle.MistakeCount == 0 && puzzle.WarningCount == 1)} Sprint 6: the wrong god taken back " +
+                $"within the grace period → the gods are appeased, no darts (mistakes {puzzle.MistakeCount})");
         }
 
-        /// <summary>After the mistake: reject effect, dart slit sand, red seal flare; the Djed is back at rest.</summary>
+        /// <summary>After the mistake: warning/reject/settle effects, dart slit sand, the seal's red states.</summary>
         public static void SelfTestAfterMistake(Action<string> log)
         {
-            int rejects = Object.FindObjectsByType<SocketFeedback>(FindObjectsInactive.Exclude).Sum(f => f.RejectCount);
-            var trapDust = GameObject.Find("FX_DartTrapDust");
-            var dust = trapDust != null ? trapDust.GetComponent<ParticleFeedback>() : null;
+            var feedback = Object.FindObjectsByType<SocketFeedback>(FindObjectsInactive.Exclude);
+            int rejects = feedback.Sum(f => f.RejectCount), settles = feedback.Sum(f => f.SettleCount);
+            var dust = GameObject.Find("FX_DartTrapDust")?.GetComponent<ParticleFeedback>();
+            var stirring = GameObject.Find("FX_DartTrapWarning")?.GetComponent<ParticleFeedback>();
             var seal = Object.FindFirstObjectByType<CovenantSealAnimator>();
-            var lever = Object.FindFirstObjectByType<RitualLever>();
-            log($"#INFO SELFTEST {Mark(rejects >= 1)} Sprint 6: false seal → blood-red sand at the socket (reject effects {rejects})");
-            log($"#INFO SELFTEST {Mark(dust != null && dust.PlayCount >= 1)} Sprint 6: sand trickled from the dart slits during the wind-up ({dust?.PlayCount ?? 0}×, {dust?.systems?.Length ?? 0} slits)");
-            log($"#INFO SELFTEST {Mark(seal != null && seal.MistakesShown >= 1)} Sprint 6: the Seal of the Covenant flared red (Animator trigger Mistake ×{seal?.MistakesShown})");
-            log($"#INFO SELFTEST {Mark(lever != null && lever.RaiseCount >= 1 && !lever.IsRaised && lever.Raised01 < 0.05f)} Sprint 6: the Djed was raised ({lever?.RaiseCount}×) and sank back to rest by itself");
+            log($"#INFO SELFTEST {Mark(rejects >= 1)} Sprint 6: a god in a foreign socket → blood-red sand (reject effects {rejects})");
+            log($"#INFO SELFTEST {Mark(settles >= 1)} Sprint 6: the Pharaoh's seal → only ordinary sand, then the darts at once (settle effects {settles})");
+            log($"#INFO SELFTEST {Mark(stirring != null && stirring.PlayCount >= 1 && dust != null && dust.PlayCount >= 1)} Sprint 6: sand stirred in the dart slits during " +
+                $"the warning ({stirring?.PlayCount ?? 0}×) and poured during the wind-up ({dust?.PlayCount ?? 0}×, {dust?.systems?.Length ?? 0} slits)");
+            log($"#INFO SELFTEST {Mark(seal != null && seal.WarningsShown >= 1 && seal.MistakesShown >= 1)} Sprint 6: the Seal of the Covenant throbbed red during " +
+                $"the warning (×{seal?.WarningsShown}) and flared at the mistake (×{seal?.MistakesShown})");
         }
 
-        /// <summary>After the solution: accept effects ×4, golden seal, sandfall, the Rysunek awakens, the Djed stands locked.</summary>
+        /// <summary>After the solution: accept effects ×4, golden seal, sandfall, the fires waver, the Rysunek awakens.</summary>
         public static void SelfTestAfterSolve(Action<string> log)
         {
             int accepts = Object.FindObjectsByType<SocketFeedback>(FindObjectsInactive.Exclude).Sum(f => f.AcceptCount);
@@ -1178,12 +1428,13 @@ namespace Legacies.EditorSetup
             var sand = door != null ? door.GetComponentsInChildren<ParticleFeedback>(true).FirstOrDefault(f => f.name.StartsWith("FX_DoorSandfall")) : null;
             var lev = Object.FindFirstObjectByType<ArtifactLevitation>();
             bool awake = lev != null && lev.IsAwakened && (lev.IsInState("Awakened") || lev.IsInState("Awakening"));
-            var lever = Object.FindFirstObjectByType<RitualLever>();
+            var fires = Object.FindObjectsByType<FireFlicker>(FindObjectsInactive.Exclude);
+            int gusted = fires.Count(f => f.GustCount >= 1);
             log($"#INFO SELFTEST {Mark(accepts >= 4)} Sprint 6: blue sparks at every correct god (accept effects {accepts})");
             log($"#INFO SELFTEST {Mark(sealSolved)} Sprint 6: the Seal of the Covenant is in its golden Solved state (progress {seal?.TargetProgress}/4)");
             log($"#INFO SELFTEST {Mark(sand != null && sand.PlayCount >= 1)} Sprint 6: sand poured from the lintel while the door sank");
+            log($"#INFO SELFTEST {Mark(fires.Length > 0 && gusted == fires.Length)} Sprint 6: the breath of the vault reached every fire (AC_Fire Gust {gusted}/{fires.Length})");
             log($"#INFO SELFTEST {Mark(awake)} Sprint 6: the Rysunek Pośrednika awoke and rises (Animator trigger Awaken)");
-            log($"#INFO SELFTEST {Mark(lever != null && lever.IsLocked)} Sprint 6: the Djed stands upright by itself and is locked");
 
             // Filter: an altar socket must refuse a lore scroll
             var socket = Object.FindFirstObjectByType<AmuletOnlyFilter>();
@@ -1191,17 +1442,19 @@ namespace Legacies.EditorSetup
             var scrollGrab = scroll != null ? scroll.GetComponent<XRGrabInteractable>() : null;
             var socketXr = socket != null ? socket.GetComponent<XRSocketInteractor>() : null;
             if (socket != null && scrollGrab != null && socketXr != null)
-                log($"#INFO SELFTEST {Mark(!socket.Process((UnityEngine.XR.Interaction.Toolkit.Interactors.IXRSelectInteractor)socketXr, (UnityEngine.XR.Interaction.Toolkit.Interactables.IXRSelectInteractable)scrollGrab))} Sprint 6: an altar socket refuses a lore scroll (AmuletOnlyFilter)");
+                log($"#INFO SELFTEST {Mark(!socket.Process((IXRSelectInteractor)socketXr, (IXRSelectInteractable)scrollGrab))} Sprint 6: an altar socket refuses a lore scroll (AmuletOnlyFilter)");
             else
                 log($"#INFO SELFTEST {Mark(socket != null)} Sprint 6: AmuletOnlyFilter on the sockets (no lore scroll in the scene to test against)");
         }
 
-        /// <summary>After the Rysunek is taken: animator stopped, burst played.</summary>
+        /// <summary>After the Rysunek is taken: animator stopped, burst played, the ending started.</summary>
         public static void SelfTestAfterTaken(Action<string> log)
         {
             var lev = Object.FindFirstObjectByType<ArtifactLevitation>();
             bool ok = lev != null && lev.IsTaken && !lev.Animator.enabled && lev.takenFx != null && lev.takenFx.PlayCount >= 1;
             log($"#INFO SELFTEST {Mark(ok)} Sprint 6: taking the Rysunek stops its levitation and releases a burst of the Knowledge");
+            var ending = Object.FindFirstObjectByType<EndingSequence>();
+            log($"#INFO SELFTEST {Mark(ending != null && ending.IsPlaying)} Sprint 6: the ending has begun (fade to black → LEGACIES OF THE SAND in {ending?.delay:0.#} s)");
         }
     }
 }

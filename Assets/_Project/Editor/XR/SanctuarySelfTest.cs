@@ -37,9 +37,10 @@ namespace Legacies.EditorSetup
     ///  4. Sprint 4: the Teleportation Provider moves the player through the open door into the Vault,
     ///  5. Sprint 5: HUD followed the puzzle (mistake → red scroll, solved → 4 glyphs lit); the Rysunek Pośrednika is
     ///     taken with the right hand → game state Completed.
-    ///  6. Sprint 6: a lost amulet is recalled by the Djed of Return; the false seal → red sand at the socket, sand from the
-    ///     dart slits, red flare of the door seal; correct gods → blue sparks ×4, golden seal, sandfall from the lintel,
-    ///     the Rysunek awakens (Animator), the Djed locks upright; sockets refuse a lore scroll; taking the Rysunek stops it.
+    ///  6. Sprint 6: a god in a foreign socket → warning (grace period), taken back in time → no darts; the Pharaoh's seal →
+    ///     ordinary sand and the darts at once; red sand / stirring dart slits / red seal; correct gods → blue sparks ×4,
+    ///     golden seal, sandfall, every fire wavers in the breath of the vault, the Rysunek awakens (Animator); sockets refuse
+    ///     a lore scroll; taking the Rysunek stops its levitation and starts the ending (fade → title).
     /// Uses the real XRI interaction manager and locomotion providers, exactly as a player would.
     /// </summary>
     public static class SanctuarySelfTest
@@ -290,7 +291,7 @@ namespace Legacies.EditorSetup
                         log("#INFO SELFTEST step 1: player moved to the Altar of the Covenant (z = 11.2)");
                         CheckRayReach(log);
                         CheckGlowMaterials(log);
-                        SanctuaryFeedback.SelfTestRaiseDjed(log);
+                        SanctuaryFeedback.SelfTestWarningStart(log);
                         var pull = Object.FindFirstObjectByType<KeyboardGrabDistance>();
                         log($"#INFO SELFTEST {(pull != null && pull.Installed ? "✔" : "✖")} keyboard push / pull of a far-held object (= / −) installed on both hands");
                         break;
@@ -299,7 +300,7 @@ namespace Legacies.EditorSetup
                     case 5 when t > 2.0 + s_M:
                     {
                         s_Step = 6;
-                        SanctuaryFeedback.SelfTestAfterRecall(log);
+                        SanctuaryFeedback.SelfTestWarningClear(log);
                         var socket0 = Sockets().FirstOrDefault();
                         var seal = Amulets().FirstOrDefault(a => a.symbol == GodSymbol.PharaohSeal);
                         Place(socket0, seal);

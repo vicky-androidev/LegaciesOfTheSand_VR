@@ -55,7 +55,13 @@ namespace Legacies.Puzzle
             if (controller != null) controller.OnAmuletPlaced(this, Current);
         }
 
-        void OnSelectExited(SelectExitEventArgs args) => Current = null;
+        void OnSelectExited(SelectExitEventArgs args)
+        {
+            var amulet = Current;
+            Current = null;
+            // taking a god back out matters now: it can cancel the warning of a wrong god (Sprint 6 grace period)
+            if (amulet != null && controller != null) controller.OnAmuletRemoved(this, amulet);
+        }
 
         /// <summary>Releases the amulet, sends it home and keeps the socket inactive for a moment.</summary>
         public void Eject(float inactiveSeconds)
