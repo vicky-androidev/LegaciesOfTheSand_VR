@@ -149,6 +149,8 @@ namespace Legacies.EditorSetup
             SanctuaryScrolls.Apply();
             // Bigger amulets, wider hand rays, glow that survives URP material validation
             SanctuaryInteraction.Apply();
+            // Sprint 6: animations (Rysunek levitation, Covenant seal), particle feedback, Djed of Return lever
+            SanctuaryFeedback.Apply();
 
             XRProjectConfigurator.EnsureFolder(Path.GetDirectoryName(SetupState.ScenePath));
             if (!EditorSceneManager.SaveScene(scene, SetupState.ScenePath))

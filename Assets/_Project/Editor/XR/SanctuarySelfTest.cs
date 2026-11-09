@@ -37,6 +37,9 @@ namespace Legacies.EditorSetup
     ///  4. Sprint 4: the Teleportation Provider moves the player through the open door into the Vault,
     ///  5. Sprint 5: HUD followed the puzzle (mistake → red scroll, solved → 4 glyphs lit); the Rysunek Pośrednika is
     ///     taken with the right hand → game state Completed.
+    ///  6. Sprint 6: a lost amulet is recalled by the Djed of Return; the false seal → red sand at the socket, sand from the
+    ///     dart slits, red flare of the door seal; correct gods → blue sparks ×4, golden seal, sandfall from the lintel,
+    ///     the Rysunek awakens (Animator), the Djed locks upright; sockets refuse a lore scroll; taking the Rysunek stops it.
     /// Uses the real XRI interaction manager and locomotion providers, exactly as a player would.
     /// </summary>
     public static class SanctuarySelfTest
@@ -287,6 +290,7 @@ namespace Legacies.EditorSetup
                         log("#INFO SELFTEST step 1: player moved to the Altar of the Covenant (z = 11.2)");
                         CheckRayReach(log);
                         CheckGlowMaterials(log);
+                        SanctuaryFeedback.SelfTestRaiseDjed(log);
                         var pull = Object.FindFirstObjectByType<KeyboardGrabDistance>();
                         log($"#INFO SELFTEST {(pull != null && pull.Installed ? "✔" : "✖")} keyboard push / pull of a far-held object (= / −) installed on both hands");
                         break;
@@ -295,6 +299,7 @@ namespace Legacies.EditorSetup
                     case 5 when t > 2.0 + s_M:
                     {
                         s_Step = 6;
+                        SanctuaryFeedback.SelfTestAfterRecall(log);
                         var socket0 = Sockets().FirstOrDefault();
                         var seal = Amulets().FirstOrDefault(a => a.symbol == GodSymbol.PharaohSeal);
                         Place(socket0, seal);
@@ -316,6 +321,7 @@ namespace Legacies.EditorSetup
                         var hudM = Object.FindFirstObjectByType<ObjectiveHud>();
                         bool hudMistake = hudM != null && hudM.CurrentObjectiveKey == ObjectiveHud.ObjMistake && hudM.LitGlyphs == 0;
                         log($"#INFO SELFTEST {(hudMistake ? "✔" : "✖")} HUD reacted to the mistake: \"{hudM?.CurrentObjective}\", glyphs lit {hudM?.LitGlyphs}");
+                        SanctuaryFeedback.SelfTestAfterMistake(log);
 
                         // Last socket first: its own glyph must light up, not the leftmost one (bug 09.11)
                         var order = Sockets().Reverse().ToArray();
@@ -343,6 +349,7 @@ namespace Legacies.EditorSetup
                         bool hudSolved = hudS != null && hudS.LitGlyphs == 4 && hudS.CurrentObjectiveKey == ObjectiveHud.ObjSolved &&
                                          GameStateManager.Instance != null && GameStateManager.Instance.State == GameState.PuzzleSolved;
                         log($"#INFO SELFTEST {(hudSolved ? "✔" : "✖")} HUD: 4 Covenant glyphs lit, objective \"{hudS?.CurrentObjective}\"; game state {GameStateManager.Instance?.State}");
+                        SanctuaryFeedback.SelfTestAfterSolve(log);
 
                         // ------------------------------------------------------ Sprint 4: teleportation
                         var teleport = Object.FindFirstObjectByType<TeleportationProvider>();
@@ -388,6 +395,7 @@ namespace Legacies.EditorSetup
                         var hud = Object.FindFirstObjectByType<ObjectiveHud>();
                         bool done = gsm != null && gsm.State == GameState.Completed && hud != null && hud.CurrentObjectiveKey == ObjectiveHud.ObjDone;
                         log($"#INFO SELFTEST {(done ? "✔" : "✖")} game completed: state {gsm?.State}, HUD \"{hud?.CurrentObjective}\"");
+                        SanctuaryFeedback.SelfTestAfterTaken(log);
                         var artifact = Object.FindObjectsByType<XRGrabInteractable>(FindObjectsSortMode.None).FirstOrDefault(g => g.name == "Artifact_RysunekPosrednika");
                         if (artifact != null && artifact.isSelected)
                             artifact.interactionManager.SelectExit(artifact.firstInteractorSelecting, (IXRSelectInteractable)artifact);
