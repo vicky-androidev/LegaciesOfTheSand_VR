@@ -1175,6 +1175,8 @@ namespace Legacies.EditorSetup
             return tmp;
         }
 
+        static readonly string[] k_EndingLabels = { "Ornament", "Title", "Title2", "Subtitle", "Gods", "Thanks" };
+
         static bool SetupEnding(FxAssets a)
         {
             var gsm = Object.FindFirstObjectByType<GameStateManager>(FindObjectsInactive.Include);
@@ -1184,6 +1186,12 @@ namespace Legacies.EditorSetup
             var interfaceRoot = FindByName("Interface");
             var parent = interfaceRoot != null ? interfaceRoot : gsm.transform.parent;
             var old = parent != null ? parent.Find("Ending") : null;
+            // Keep what was added to the title by hand (e.g. Btn_Exit, 17.11): moved aside, re-attached to the new canvas
+            var keep = new List<Transform>();
+            var oldTitle = old != null ? old.Find("EndingTitle") : null;
+            if (oldTitle != null)
+                foreach (Transform c in oldTitle.Cast<Transform>().ToArray())
+                    if (!k_EndingLabels.Contains(c.name)) { c.SetParent(null, false); keep.Add(c); }
             if (old != null) Object.DestroyImmediate(old.gameObject);
             var oldFade = cam.transform.Find("EndingFade");
             if (oldFade != null) Object.DestroyImmediate(oldFade.gameObject);
@@ -1223,8 +1231,11 @@ namespace Legacies.EditorSetup
             crt.localScale = Vector3.one * 0.0012f;
             var group = canvasGo.AddComponent<CanvasGroup>();
             group.alpha = 0f;
-            group.interactable = false;
-            group.blocksRaycasts = false;
+            group.interactable = true;     // buttons on the title (Btn_Exit) must take the controllers' rays
+            group.blocksRaycasts = true;
+            var raycaster = canvasGo.AddComponent<UnityEngine.XR.Interaction.Toolkit.UI.TrackedDeviceGraphicRaycaster>();
+            raycaster.ignoreReversedGraphics = true;
+            var exitHandler = canvasGo.AddComponent<GameExitHandler>();
 
             var titleFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>($"{k_Fonts}/Cinzel SemiBold SDF.asset");
             var italicFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>($"{k_Fonts}/Cormorant Garamond Medium Italic SDF.asset");
@@ -1240,6 +1251,25 @@ namespace Legacies.EditorSetup
             EndLabel("Subtitle", canvasGo.transform, "end.subtitle", italicFont, null, 56, k_SandLight, -100f, 90f, 0f);
             if (glyphFont != null) EndLabel("Gods", canvasGo.transform, gods, glyphFont, glyphHalo, 54, new Color(0.55f, 0.75f, 1f, 0.85f), -210f, 80f, 0f);
             EndLabel("Thanks", canvasGo.transform, "end.thanks", titleFont, null, 34, A(k_SandLight, 0.7f), -320f, 60f, 10f);
+
+            foreach (var c in keep)
+            {
+                c.SetParent(canvasGo.transform, false);
+                foreach (var t in c.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = k_UILayer;
+                // buttons that quit the game pointed at the GameExitHandler of the old canvas → point them at the new one
+                foreach (var button in c.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                {
+                    bool wasExit = false;
+                    for (int i = button.onClick.GetPersistentEventCount() - 1; i >= 0; i--)
+                        if (button.onClick.GetPersistentTarget(i) == null && button.onClick.GetPersistentMethodName(i) == nameof(GameExitHandler.QuitGame))
+                        {
+                            UnityEventTools.RemovePersistentListener(button.onClick, i);
+                            wasExit = true;
+                        }
+                    if (wasExit) UnityEventTools.AddPersistentListener(button.onClick, new UnityAction(exitHandler.QuitGame));
+                    EditorUtility.SetDirty(button);
+                }
+            }
 
             ending.titleCanvas = canvas;
             ending.titleGroup = group;
