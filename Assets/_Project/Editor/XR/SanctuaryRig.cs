@@ -83,6 +83,9 @@ namespace Legacies.EditorSetup
                            $"clip {NearClip}/{FarClip} m; walk {WalkSpeed} m/s (stick + keyboard '{keyboard.name}'), snap turn {SnapTurnDegrees}°, " +
                            $"jump off; vignette on {vignetteProviders} providers (aperture {VignetteAperture}, feathering {VignetteFeathering}); " +
                            $"teleportation areas: {areas}; simulator controls panel hidden on {simulators} simulator(s).");
+
+            // Headset → controllers, otherwise keyboard (simulator inactive by default, enabled at runtime)
+            SanctuaryInputMode.Apply();
         }
 
         static void ConfigureCamera(XROrigin origin)

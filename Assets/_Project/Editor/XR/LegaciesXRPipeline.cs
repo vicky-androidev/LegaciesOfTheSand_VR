@@ -179,6 +179,8 @@ namespace Legacies.EditorSetup
             File.WriteAllText(SetupState.PlayLogFile, "");
             HookLogs();
             SetupState.Log($"Entering Play Mode for {k_VerifySeconds:0} s (XR Device Simulator): console check + puzzle self-test…");
+            // the self-test drives the simulated hands → run it in the XR Device Simulator mode
+            SessionState.SetString(Legacies.Player.InputModeManager.EditorOverrideKey, "Simulator");
             EditorApplication.EnterPlaymode();
         }
 
@@ -229,6 +231,18 @@ namespace Legacies.EditorSetup
             if (cam != null) AppendPlayLog($"#INFO Main Camera world position: {cam.transform.position}");
             var origin = behaviours.FirstOrDefault(b => b != null && b.GetType().Name == "XROrigin");
             AppendPlayLog($"#INFO XR Origin present: {origin != null}");
+            var im = Legacies.Player.InputModeManager.Instance;
+            if (im == null) AppendPlayLog("#INFO SELFTEST ✖ InputModeManager missing (Legacies > Input > Install Headset ↔ Keyboard Switching)");
+            else
+            {
+                var walk = im.keyboardOnly != null && im.keyboardOnly.Any(b => b != null && b.enabled);
+                bool desk = im.desktopController != null && im.desktopController.enabled;
+                bool consistent = im.Decided && (im.ActiveMode == Legacies.Player.InputMode.Simulator ? sim && walk && !desk
+                                : im.ActiveMode == Legacies.Player.InputMode.Keyboard ? !sim && walk && desk
+                                : !sim && !walk && !desk);
+                AppendPlayLog($"#INFO SELFTEST {(consistent ? "✔" : "✖")} input mode {im.mode}: {im.ActiveMode} " +
+                              $"({im.Reason}); simulator {sim}, WASD {walk}, mouse controller {desk}");
+            }
             AppendPlayLog(k_PlayFinished);
 
             EditorApplication.ExitPlaymode();
@@ -236,6 +250,7 @@ namespace Legacies.EditorSetup
 
         static void Finish()
         {
+            SessionState.EraseString(Legacies.Player.InputModeManager.EditorOverrideKey);
             UnhookLogs();
             s_PlayStart = -1;
             var summary = PlayLogSummary.Read(SetupState.PlayLogFile);
