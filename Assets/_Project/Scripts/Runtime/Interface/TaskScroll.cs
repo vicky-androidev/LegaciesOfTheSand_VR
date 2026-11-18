@@ -8,8 +8,9 @@ namespace Legacies.Interface
 {
     /// <summary>
     /// Sprint 5 – the task scroll: a diegetic HUD the player takes from behind the right shoulder.
-    ///  • In the holster (<see cref="ShoulderHolster"/> + XRSocketInteractor) it is rolled up. When a hand reaches over
-    ///    the shoulder the controller gives a short pulse and the papyrus rustles – grip takes it.
+    ///  • In the holster (<see cref="ShoulderHolster"/> + XRSocketInteractor) it is rolled up. While a hand (its ray or
+    ///    its near reach) points at it over the shoulder, the controller keeps vibrating softly and the papyrus rustles
+    ///    once – grip (the side button under the middle finger) takes it.
     ///  • In the hand it unrolls by itself: the hand holds one roller, the other slides away and the sheet is revealed
     ///    from the held side (left hand → to the right, right hand → to the left, always towards the body).
     ///  • Taking the free roller with the other hand: the distance between the hands opens / closes the sheet.
@@ -52,10 +53,12 @@ namespace Legacies.Interface
         [Min(1f)] public float presentTime = 8f;
 
         [Header("Holster feel")]
-        [Range(0f, 1f)] public float hapticAmplitude = 0.35f;
-        [Min(0f)] public float hapticDuration = 0.07f;
-        [Tooltip("Grab volume while in the holster – generous, the hand reaches blindly behind the shoulder.")]
-        public Vector3 holsterGrabSize = new Vector3(0.22f, 0.30f, 0.22f);
+        [Tooltip("Vibration strength while a hand points at the scroll in the holster (repeated for as long as it does).")]
+        [Range(0f, 1f)] public float hoverHapticAmplitude = 0.3f;
+        [Tooltip("How often the vibration pulse is renewed (s); each pulse overlaps the next, so it feels continuous.")]
+        [Min(0.02f)] public float hoverHapticInterval = 0.1f;
+        [Tooltip("Grab volume while in the holster – generous, the hand reaches blindly behind the shoulder (playtest 18.11: 22 cm was too small).")]
+        public Vector3 holsterReachSize = new Vector3(0.40f, 0.45f, 0.40f);
         public Vector3 heldGrabSize = new Vector3(0.06f, 0.30f, 0.06f);
 
         public float Openness { get; private set; }
@@ -66,6 +69,7 @@ namespace Legacies.Interface
         XRGrabInteractable m_Grab;
         float m_Dir = 1f;
         float m_PresentT;
+        float m_NextHaptic;
         Coroutine m_Return;
 
         void Awake()
@@ -129,7 +133,24 @@ namespace Legacies.Interface
                 }
             }
 
-            if (grabCollider != null) grabCollider.size = InHolster ? holsterGrabSize : heldGrabSize;
+            if (grabCollider != null) grabCollider.size = InHolster ? holsterReachSize : heldGrabSize;
+            if (InHolster) HoverHaptics();
+        }
+
+        /// <summary>Keeps every hand that points at the scroll in the holster vibrating softly until it looks away or grabs.</summary>
+        void HoverHaptics()
+        {
+            if (hoverHapticAmplitude <= 0f || Time.time < m_NextHaptic) return;
+            bool any = false;
+            foreach (var h in m_Grab.interactorsHovering)
+            {
+                if (h is XRSocketInteractor || !(h is XRBaseInputInteractor input)) continue;
+                // A slight wave so it reads as "something alive behind the shoulder", not a buzz
+                float amp = hoverHapticAmplitude * (0.8f + 0.2f * Mathf.Sin(Time.time * 9f));
+                input.SendHapticImpulse(amp, hoverHapticInterval + 0.05f);
+                any = true;
+            }
+            if (any) m_NextHaptic = Time.time + hoverHapticInterval;
         }
 
         // ------------------------------------------------------------------ public
@@ -160,10 +181,10 @@ namespace Legacies.Interface
 
         void OnHoverEntered(HoverEnterEventArgs args)
         {
-            // A hand found the scroll behind the shoulder
-            if (!InHolster || args.interactorObject is XRSocketInteractor) return;
-            if (args.interactorObject is XRBaseInputInteractor input) input.SendHapticImpulse(hapticAmplitude, hapticDuration);
-            if (rustle != null) rustle.Play();
+            // A hand found the scroll behind the shoulder: one rustle (the vibration runs in HoverHaptics)
+            if (!InHolster || !(args.interactorObject is XRBaseInputInteractor)) return;
+            m_NextHaptic = 0f;
+            if (rustle != null && !rustle.isPlaying) rustle.Play();
         }
 
         void OnSelectEntered(SelectEnterEventArgs args)
