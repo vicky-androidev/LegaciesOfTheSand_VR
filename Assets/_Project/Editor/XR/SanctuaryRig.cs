@@ -37,8 +37,11 @@ namespace Legacies.EditorSetup
         public const float SnapTurnDegrees = 45f;
 
         // Tunneling vignette: 1 = no vignette, 0 = fully closed. The Starter Assets default (0.7, feather 0.2) felt too strong.
-        public const float VignetteAperture = 0.85f;
-        public const float VignetteFeathering = 0.4f;
+        // 0.85 / 0.4 started darkening only ~43° from the centre and reached ~30 % opacity at the edge of a
+        // headset's view (≈50°) – practically invisible in the HMD, visible only in the wide Game view.
+        // 0.8 / 0.3: clear up to ~36°, almost opaque at ~50° – a visible but soft ring in the headset.
+        public const float VignetteAperture = 0.8f;
+        public const float VignetteFeathering = 0.3f;
 
         static readonly string[] k_FloorNames =
             { "Floor_Corridor", "Floor_Hall_0", "Floor_Hall_1", "Floor_Hall_2", "Floor_Hall_3", "Floor_Vault" };

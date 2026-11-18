@@ -516,7 +516,7 @@ namespace Legacies.EditorSetup
             rb.interpolation = RigidbodyInterpolation.None;
             var box = root.AddComponent<BoxCollider>();
             box.center = Vector3.zero;
-            box.size = new Vector3(0.22f, 0.30f, 0.22f);
+            box.size = new Vector3(0.40f, 0.45f, 0.40f); // TaskScroll.holsterReachSize
 
             var attach = new GameObject("Attach").transform;  // the hand closes on the lower half of the held roller
             attach.SetParent(root.transform, false);

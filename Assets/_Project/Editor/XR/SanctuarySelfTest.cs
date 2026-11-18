@@ -168,6 +168,9 @@ namespace Legacies.EditorSetup
                         var local = cam != null ? Quaternion.Inverse(Quaternion.Euler(0f, cam.transform.eulerAngles.y, 0f)) * (scroll.holster.transform.position - cam.transform.position) : Vector3.zero;
                         log($"#INFO SELFTEST {(scroll.InHolster && scroll.Openness < 0.05f && local.x > 0.05f && local.z < -0.05f ? "✔" : "✖")} task scroll rolled up behind the right shoulder " +
                             $"(in holster {scroll.InHolster}, offset from the head x {local.x:0.00} / y {local.y:0.00} / z {local.z:0.00} m)");
+                        var reach = scroll.grabCollider != null ? scroll.grabCollider.size : Vector3.zero;
+                        log($"#INFO SELFTEST {(reach.x >= 0.39f && reach.y >= 0.44f && scroll.hoverHapticAmplitude > 0f ? "✔" : "✖")} holster reach {reach.x * 100f:0} × {reach.y * 100f:0} × {reach.z * 100f:0} cm, " +
+                            $"continuous vibration while pointed at ({scroll.hoverHapticAmplitude:0.00} every {scroll.hoverHapticInterval:0.00} s)");
 
                         // A hand takes it: the holster lets go, the scroll belongs to the hand
                         var grab = scroll.GetComponent<XRGrabInteractable>();
