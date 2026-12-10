@@ -1,0 +1,34 @@
+Legacies of the Sand – sounds (Sprint 8)
+
+1. Put .wav / .ogg / .mp3 files into the folder of the event (several files = random variations).
+2. A long recording with many sounds (a walk, 13 whooshes…): select it → Legacies → Audio → Split Selected Clips by Silence.
+3. Legacies → Sprint 8 → Build Audio. Volume / pitch / distance: Audio/Sets/SS_*.asset.
+4. Keep the licence (CC0 / CC BY) of every file – CREDITS in the sprint doc.
+
+Footsteps/Sand     * steps on sand / grit (start corridor)
+Footsteps/Stone    * steps on stone slabs (main hall)
+Footsteps/Tomb       steps in the tomb (vault) – empty = stone steps, lower
+Scroll/Pickup      * papyrus taken in the hand
+Scroll/Unroll      * papyrus unrolling
+Scroll/RollUp        papyrus rolling up – empty = unroll sounds, brighter
+Scroll/Drop          a scroll falling on the floor / a table
+Socket/Place       * amulet laid in an altar socket
+Socket/Lift          amulet taken out of a socket – empty = place sound, higher
+Socket/Accept        the right god: a clear tone of the Knowledge
+Socket/Reject        a god in a foreign socket: a low warning
+Socket/Beckon        loop: sand hissing while a held amulet hovers
+Darts/Whoosh       * a dart flying past
+Darts/Impact       * a dart hitting stone
+Darts/HitPlayer      a dart hitting the player (empty = impact, softer)
+Darts/Mechanism      the trap's mechanism winding up inside the walls
+Darts/Launch         a dart leaving its slit (puff / click)
+Door/Grind         * the stone slab grinding into the floor (~7 s, or a loop)
+Door/Start           the lock of the door giving way (clunk)
+Door/End             the slab settling (deep thud)
+Puzzle/Warning       loop: the gods grow restless (low rumble)
+Puzzle/Appeased      the gods are appeased
+Puzzle/Solved        the altar is solved (stinger)
+Ambience             loop: air of the tomb (wind, room tone)
+Music                loop: quiet music
+
+* = needed for the sprint; the rest is optional.

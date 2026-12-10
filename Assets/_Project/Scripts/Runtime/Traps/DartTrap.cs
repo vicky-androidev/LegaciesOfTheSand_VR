@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -33,8 +34,14 @@ namespace Legacies.Traps
         public AudioSource fireAudio;
         public UnityEvent onFire = new UnityEvent();
 
+        /// <summary>Sprint 8: the mechanism starts (windUp seconds before the first volley) – DartTrapAudio listens.</summary>
+        public event Action WindUpStarted;
+        /// <summary>Sprint 8: a dart has left its slit.</summary>
+        public event Action<DartSlot, DartProjectile> DartLaunched;
+
         bool m_Firing;
         public int DartsFired { get; private set; }
+        public bool IsFiring => m_Firing;
 
         void Awake()
         {
@@ -52,6 +59,7 @@ namespace Legacies.Traps
         {
             m_Firing = true;
             if (windUpAudio != null) windUpAudio.Play();
+            WindUpStarted?.Invoke();
             yield return new WaitForSeconds(windUp);
             onFire?.Invoke();
 
@@ -80,17 +88,18 @@ namespace Legacies.Traps
                 // only aim if the player is in front of the slot (never shoot backwards through the wall)
                 if (Vector3.Dot(toTarget, from.forward) > 0f) dir = toTarget.normalized;
             }
-            dir = Quaternion.Euler(Random.Range(-spreadDegrees, spreadDegrees), Random.Range(-spreadDegrees, spreadDegrees), 0f) * dir;
+            dir = Quaternion.Euler(UnityEngine.Random.Range(-spreadDegrees, spreadDegrees), UnityEngine.Random.Range(-spreadDegrees, spreadDegrees), 0f) * dir;
 
-            Instantiate(dartPrefab, from.position, Quaternion.LookRotation(dir));
+            var dart = Instantiate(dartPrefab, from.position, Quaternion.LookRotation(dir));
             DartsFired++;
+            DartLaunched?.Invoke(slot, dart);
         }
 
         static void Shuffle<T>(IList<T> list)
         {
             for (int i = list.Count - 1; i > 0; i--)
             {
-                int j = Random.Range(0, i + 1);
+                int j = UnityEngine.Random.Range(0, i + 1);
                 (list[i], list[j]) = (list[j], list[i]);
             }
         }

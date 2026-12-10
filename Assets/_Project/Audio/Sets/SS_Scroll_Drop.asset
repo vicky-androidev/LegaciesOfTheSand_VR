@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: de2ca0e478abde34b8f8c09d50e72153, type: 3}
+  m_Name: SS_Scroll_Drop
+  m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
+  clips:
+  - {fileID: 8300000, guid: bf3302ba8f97b6846b8b5f4511f250f1, type: 3}
+  - {fileID: 8300000, guid: 777c27007e4f64042bc5b7eb6f46d8e3, type: 3}
+  - {fileID: 8300000, guid: 4b4e84baf9bae994ca4abbcd76b96be8, type: 3}
+  volume: 0.6
+  volumeJitter: 0.1
+  pitch: 1
+  pitchJitter: 0.1
+  spatialBlend: 1
+  minDistance: 0.5
+  maxDistance: 8
+  rolloff: 0
+  dopplerLevel: 0
+  spread: 0
+  reverbZoneMix: 1
+  priority: 128
+  output: {fileID: 0}

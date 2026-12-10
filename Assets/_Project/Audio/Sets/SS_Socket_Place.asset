@@ -1,0 +1,33 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: de2ca0e478abde34b8f8c09d50e72153, type: 3}
+  m_Name: SS_Socket_Place
+  m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
+  clips:
+  - {fileID: 8300000, guid: 1416e971cc30fb74aa4fad61552ec1de, type: 3}
+  - {fileID: 8300000, guid: 71e18d6caef98544f91eb71bc5129a07, type: 3}
+  - {fileID: 8300000, guid: 9c7961538154d434bb5046b8b2d75035, type: 3}
+  - {fileID: 8300000, guid: e60ef7af9b6cc144c9ffffcb70e3d1d3, type: 3}
+  - {fileID: 8300000, guid: 9e89f7df39d46064eb677fc1e8f32382, type: 3}
+  volume: 0.8
+  volumeJitter: 0.1
+  pitch: 1
+  pitchJitter: 0.05
+  spatialBlend: 1
+  minDistance: 0.6
+  maxDistance: 10
+  rolloff: 0
+  dopplerLevel: 0
+  spread: 0
+  reverbZoneMix: 1
+  priority: 128
+  output: {fileID: 0}

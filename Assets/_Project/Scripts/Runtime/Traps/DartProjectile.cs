@@ -22,6 +22,10 @@ namespace Legacies.Traps
         float m_Age;
         bool m_Stuck;
 
+        /// <summary>Sprint 8: the dart stuck into something (hit, true = it hit an IDartTarget, i.e. the player).</summary>
+        public event System.Action<DartProjectile, RaycastHit, bool> Stuck;
+        public bool IsStuck => m_Stuck;
+
         void Update()
         {
             if (m_Stuck) return;
@@ -46,6 +50,7 @@ namespace Legacies.Traps
             m_Stuck = true;
             var target = hit.collider.GetComponentInParent<IDartTarget>();
             target?.OnDartHit(this, hit);
+            Stuck?.Invoke(this, hit, target != null);
             if (target == null) transform.SetParent(hit.collider.transform, true); // stay in the wall / door
             Destroy(gameObject, target != null ? 0.05f : stuckLifetime);
         }
