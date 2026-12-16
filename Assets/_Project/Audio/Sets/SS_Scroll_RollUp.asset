@@ -14,6 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
   clips:
   - {fileID: 8300000, guid: 58ca3ad91160b8c46b8b4e67f935cd88, type: 3}
+  - {fileID: 8300000, guid: 16257133bd8dcd64ba503ee5a25916cf, type: 3}
+  - {fileID: 8300000, guid: 8dcdbe2b8babd6a49a6fba19703c6f15, type: 3}
   volume: 0.7
   volumeJitter: 0.1
   pitch: 1

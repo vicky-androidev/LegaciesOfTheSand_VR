@@ -12,7 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: de2ca0e478abde34b8f8c09d50e72153, type: 3}
   m_Name: SS_Door_Start
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
-  clips: []
+  clips:
+  - {fileID: 8300000, guid: e1feb52dc087aa34987f209db8aeb1b9, type: 3}
   volume: 0.9
   volumeJitter: 0.1
   pitch: 1

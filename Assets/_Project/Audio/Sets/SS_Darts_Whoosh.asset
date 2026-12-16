@@ -12,7 +12,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: de2ca0e478abde34b8f8c09d50e72153, type: 3}
   m_Name: SS_Darts_Whoosh
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
-  clips: []
+  clips:
+  - {fileID: 8300000, guid: 89e26efcdd771754c819f4b5ea4be6e9, type: 3}
+  - {fileID: 8300000, guid: 3a733a92df1ae1d4485426a9e6e9edbe, type: 3}
+  - {fileID: 8300000, guid: 04656252a0bd02f47ab81e34d128516f, type: 3}
+  - {fileID: 8300000, guid: be783731ceaadcd4ebb0a109623e5c74, type: 3}
+  - {fileID: 8300000, guid: dfb2a5eed47b13e43b5f2aa58e761c92, type: 3}
+  - {fileID: 8300000, guid: d9a2d16c26f0c434ab83304d76f0781e, type: 3}
+  - {fileID: 8300000, guid: 22dc3a989b099d644a42e754e4cc3827, type: 3}
   volume: 0.85
   volumeJitter: 0.1
   pitch: 1

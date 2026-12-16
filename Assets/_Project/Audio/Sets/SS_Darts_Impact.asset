@@ -13,11 +13,11 @@ MonoBehaviour:
   m_Name: SS_Darts_Impact
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
   clips:
-  - {fileID: 8300000, guid: ddc403b82186d19498b5865a502a928b, type: 3}
-  - {fileID: 8300000, guid: ff5cb1b22645701428d40223be3daefb, type: 3}
-  - {fileID: 8300000, guid: 88aabcc429b87d8438503d4404cc34d5, type: 3}
-  - {fileID: 8300000, guid: 89a647e4955416c42aaa93aacc7b61fe, type: 3}
-  - {fileID: 8300000, guid: 5e39ac5c69ed064429db9713b06017d8, type: 3}
+  - {fileID: 8300000, guid: 8e8173472eb02f34b9f622b628abae97, type: 3}
+  - {fileID: 8300000, guid: 1a422f35b1551ab41abdd306455a1b5e, type: 3}
+  - {fileID: 8300000, guid: fc9ece5cebb78854f88134c27db94f0d, type: 3}
+  - {fileID: 8300000, guid: d02c9f18b9fcd6d4e80e56ed3e023d70, type: 3}
+  - {fileID: 8300000, guid: 5d65b101c424b124aaa82b14e9d1503d, type: 3}
   volume: 0.75
   volumeJitter: 0.1
   pitch: 1

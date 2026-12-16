@@ -13,10 +13,12 @@ MonoBehaviour:
   m_Name: SS_Scroll_Unroll
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
   clips:
+  - {fileID: 8300000, guid: 8ea6aeb180f44ba42af0cafdda7b5a41, type: 3}
   - {fileID: 8300000, guid: 89e47c0fcae1ce245875d215d658e8d1, type: 3}
   - {fileID: 8300000, guid: c6c014e4c1b0f234c8e2a1c906687b3e, type: 3}
   - {fileID: 8300000, guid: af10f80ecd55d924c95ca98b811833cf, type: 3}
   - {fileID: 8300000, guid: 38faf62f618d20445a332f7b5441dab0, type: 3}
+  - {fileID: 8300000, guid: 64166809b0679194db4b36b1cfbf6882, type: 3}
   volume: 0.75
   volumeJitter: 0.1
   pitch: 1

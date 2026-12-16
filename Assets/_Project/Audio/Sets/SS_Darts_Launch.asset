@@ -12,7 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: de2ca0e478abde34b8f8c09d50e72153, type: 3}
   m_Name: SS_Darts_Launch
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
-  clips: []
+  clips:
+  - {fileID: 8300000, guid: 8561fe9c9d6d3ad4494d033e107e5e3d, type: 3}
   volume: 0.5
   volumeJitter: 0.1
   pitch: 1

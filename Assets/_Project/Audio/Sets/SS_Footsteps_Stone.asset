@@ -12,7 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: de2ca0e478abde34b8f8c09d50e72153, type: 3}
   m_Name: SS_Footsteps_Stone
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
-  clips: []
+  clips:
+  - {fileID: 8300000, guid: ae50e19788b560842859c1b94a3fd9f6, type: 3}
+  - {fileID: 8300000, guid: 651b6a4d0e1f7744cbef4d06321bf58a, type: 3}
+  - {fileID: 8300000, guid: ad6fcdb80b57df44da74e422ce90efe5, type: 3}
+  - {fileID: 8300000, guid: 9bee31d495162094a9c0aa7b1653a6ab, type: 3}
+  - {fileID: 8300000, guid: cc733de2dc6a36945923c86e39095707, type: 3}
+  - {fileID: 8300000, guid: 257da1f552af13a4db3e08ba867d4c2b, type: 3}
   volume: 0.5
   volumeJitter: 0.15
   pitch: 1

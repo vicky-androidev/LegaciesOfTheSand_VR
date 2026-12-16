@@ -13,6 +13,7 @@ MonoBehaviour:
   m_Name: SS_Socket_Place
   m_EditorClassIdentifier: Legacies.Runtime::Legacies.Audio.SoundSet
   clips:
+  - {fileID: 8300000, guid: e5551e06df0d2004484ebfb68e28077d, type: 3}
   - {fileID: 8300000, guid: 1416e971cc30fb74aa4fad61552ec1de, type: 3}
   - {fileID: 8300000, guid: 71e18d6caef98544f91eb71bc5129a07, type: 3}
   - {fileID: 8300000, guid: 9c7961538154d434bb5046b8b2d75035, type: 3}

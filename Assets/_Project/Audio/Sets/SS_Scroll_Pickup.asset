@@ -18,6 +18,8 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 19fade37da2261349ba014ad3eeac1a4, type: 3}
   - {fileID: 8300000, guid: c85176892dcd1434a8f2f4e4afd383ba, type: 3}
   - {fileID: 8300000, guid: 12dad844dea5fc34dbbf26146b08540d, type: 3}
+  - {fileID: 8300000, guid: 32548c7e08acf3448a2d0e16878551ae, type: 3}
+  - {fileID: 8300000, guid: d8d4713d98c742e4ca7888f109256c9a, type: 3}
   volume: 0.6
   volumeJitter: 0.1
   pitch: 1
